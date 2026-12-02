@@ -36,9 +36,9 @@ $apiKey = $hasEnvironmentKey
 if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
     $_SESSION[$sessionKey] = [];
 }
-if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 3) {
+if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 4) {
     $_SESSION[$sessionKey] = [];
-    $_SESSION[$sessionKey . '_VERSION'] = 3;
+    $_SESSION[$sessionKey . '_VERSION'] = 4;
 }
 
 if (($_GET['action'] ?? '') === 'preview') {
@@ -190,6 +190,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$isQueueAjax = $_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_POST['action'] ?? '') === 'search'
+    && !empty($_POST['ajax_queue']);
+if ($isQueueAjax) {
+    $_SESSION[$sessionKey . '_QUEUE_ERRORS'] = array_merge(
+        (array)($_SESSION[$sessionKey . '_QUEUE_ERRORS'] ?? []),
+        $errors
+    );
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode([
+        'success' => true,
+        'succeeded' => count($successes),
+        'errors' => $errors,
+    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !empty($_SESSION[$sessionKey . '_QUEUE_ERRORS'])) {
+    $errors = array_merge($errors, (array)$_SESSION[$sessionKey . '_QUEUE_ERRORS']);
+    unset($_SESSION[$sessionKey . '_QUEUE_ERRORS']);
+}
+
 $sections = $sectionsRepository->getEmptySections();
 $foundSections = array_intersect_key($_SESSION[$sessionKey], $sections);
 
@@ -320,13 +345,19 @@ if ($successes) {
     <?php if (!$sections): ?>
         <p>Во всех доступных разделах каталога заполнено поле «Изображение».</p>
     <?php else: ?>
-        <form method="post" action="<?= $h($actionUrl) ?>#lsi-results">
+        <form method="post" action="<?= $h($actionUrl) ?>#lsi-results" id="lsi-search-form">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="search">
+            <div id="lsi-queue" style="display:none;margin:12px 0">
+                <strong id="lsi-queue-title">Подготовка очереди…</strong>
+                <progress id="lsi-queue-progress" value="0" max="100" style="display:block;width:100%;height:20px;margin:8px 0"></progress>
+                <div class="lsi-muted" id="lsi-queue-status"></div>
+            </div>
             <div class="lsi-toolbar">
-                <button class="adm-btn" type="button" id="lsi-select-first">Выбрать первые 10</button>
+                <input class="adm-btn adm-btn-green" id="lsi-search-submit" type="submit" value="Найти для выбранных (до 50)" <?= $apiKey === '' ? 'disabled' : '' ?>>
+                <button class="adm-btn" type="button" id="lsi-select-first">Выбрать первые 50</button>
                 <button class="adm-btn" type="button" id="lsi-select-none">Снять выбор</button>
-                <span class="lsi-muted">За один запуск — не более 10 разделов, существующие изображения не перезаписываются.</span>
+                <span class="lsi-muted">Очередь обрабатывается партиями по 10 разделов.</span>
             </div>
             <table class="adm-list-table" style="width:100%">
                 <thead>
@@ -355,9 +386,6 @@ if ($successes) {
                 <?php endforeach; ?>
                 </tbody>
             </table>
-            <div class="lsi-toolbar">
-                <input class="adm-btn adm-btn-green" type="submit" value="Найти универсальные изображения" <?= $apiKey === '' ? 'disabled' : '' ?>>
-            </div>
         </form>
     <?php endif; ?>
 </div>
@@ -369,12 +397,131 @@ if ($successes) {
     var none = document.getElementById('lsi-select-none');
     if (first) {
         first.addEventListener('click', function () {
-            checkboxes.forEach(function (checkbox, index) { checkbox.checked = index < 10; });
+            checkboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
         });
     }
     if (none) {
         none.addEventListener('click', function () {
             checkboxes.forEach(function (checkbox) { checkbox.checked = false; });
+        });
+    }
+
+    var searchForm = document.getElementById('lsi-search-form');
+    var queueRunning = false;
+    if (searchForm && window.fetch && window.URLSearchParams) {
+        searchForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            if (queueRunning) {
+                return;
+            }
+            var selected = checkboxes.filter(function (checkbox) { return checkbox.checked; })
+                .map(function (checkbox) { return checkbox.value; });
+            var queue = document.getElementById('lsi-queue');
+            var title = document.getElementById('lsi-queue-title');
+            var status = document.getElementById('lsi-queue-status');
+            queue.style.display = 'block';
+            if (selected.length === 0 || selected.length > 50) {
+                title.textContent = selected.length === 0
+                    ? 'Выберите хотя бы один раздел.'
+                    : 'Можно выбрать не более 50 разделов.';
+                status.textContent = '';
+                return;
+            }
+
+            var batches = [];
+            for (var i = 0; i < selected.length; i += 10) {
+                batches.push(selected.slice(i, i + 10));
+            }
+            var overrides = {};
+            searchForm.querySelectorAll('input[name^="query_overrides["]').forEach(function (input) {
+                var match = input.name.match(/^query_overrides\[(\d+)\]$/);
+                if (match) {
+                    overrides[match[1]] = input.value;
+                }
+            });
+            var sessid = searchForm.querySelector('input[name="sessid"]').value;
+            var submit = document.getElementById('lsi-search-submit');
+            var progress = document.getElementById('lsi-queue-progress');
+            var completed = 0;
+            queueRunning = true;
+            submit.disabled = true;
+            first.disabled = true;
+            none.disabled = true;
+            checkboxes.forEach(function (checkbox) { checkbox.disabled = true; });
+            progress.max = selected.length;
+            progress.value = 0;
+
+            var stopQueue = function (message) {
+                queueRunning = false;
+                title.textContent = 'Очередь остановлена';
+                status.textContent = message + ' Уже найденные изображения сохранены в результатах.';
+                submit.disabled = false;
+                first.disabled = false;
+                none.disabled = false;
+                checkboxes.forEach(function (checkbox) { checkbox.disabled = false; });
+                var reload = document.createElement('button');
+                reload.type = 'button';
+                reload.className = 'adm-btn';
+                reload.style.marginLeft = '10px';
+                reload.textContent = 'Показать результаты';
+                reload.addEventListener('click', function () { window.location.reload(); });
+                status.appendChild(reload);
+            };
+
+            var runBatch = function (index) {
+                if (index >= batches.length) {
+                    title.textContent = 'Очередь завершена';
+                    status.textContent = 'Обработано разделов: ' + completed + '. Загружаем результаты…';
+                    progress.value = completed;
+                    window.setTimeout(function () { window.location.reload(); }, 700);
+                    return;
+                }
+                title.textContent = 'Обработано ' + completed + ' из ' + selected.length;
+                status.textContent = 'Партия ' + (index + 1) + ' из ' + batches.length + '. Не закрывайте страницу.';
+                var body = new URLSearchParams();
+                body.append('action', 'search');
+                body.append('ajax_queue', '1');
+                body.append('sessid', sessid);
+                batches[index].forEach(function (sectionId) {
+                    body.append('section_ids[]', sectionId);
+                    body.append('query_overrides[' + sectionId + ']', overrides[sectionId] || '');
+                });
+
+                fetch(searchForm.action, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: body.toString()
+                }).then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('Сервер вернул HTTP ' + response.status + '.');
+                    }
+                    return response.text();
+                }).then(function (text) {
+                    var data;
+                    try {
+                        data = JSON.parse(text);
+                    } catch (e) {
+                        throw new Error('Сервер вернул некорректный ответ.');
+                    }
+                    if (!data.success) {
+                        throw new Error('Партия не обработана.');
+                    }
+                    completed += batches[index].length;
+                    progress.value = completed;
+                    if (data.succeeded === 0 && data.errors.length > 0) {
+                        stopQueue('В партии не найдено подходящих изображений.');
+                        return;
+                    }
+                    runBatch(index + 1);
+                }).catch(function (error) {
+                    stopQueue(error.message || 'Ошибка соединения.');
+                });
+            };
+            runBatch(0);
         });
     }
 
