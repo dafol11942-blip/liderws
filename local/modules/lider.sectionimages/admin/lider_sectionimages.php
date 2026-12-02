@@ -345,7 +345,7 @@ if ($successes) {
     <?php if (!$sections): ?>
         <p>Во всех доступных разделах каталога заполнено поле «Изображение».</p>
     <?php else: ?>
-        <form method="post" action="<?= $h($actionUrl) ?>#lsi-results" id="lsi-search-form">
+        <form method="post" action="<?= $h($actionUrl) ?>#lsi-results" id="lsi-search-form" data-queue-url="/local/modules/lider.sectionimages/admin/queue.php?lang=<?= LANGUAGE_ID ?>">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="search">
             <div id="lsi-queue" style="display:none;margin:12px 0">
@@ -487,7 +487,7 @@ if ($successes) {
                     body.append('query_overrides[' + sectionId + ']', overrides[sectionId] || '');
                 });
 
-                fetch(searchForm.action, {
+                fetch(searchForm.dataset.queueUrl, {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: {
@@ -496,20 +496,22 @@ if ($successes) {
                     },
                     body: body.toString()
                 }).then(function (response) {
-                    if (!response.ok) {
-                        throw new Error('Сервер вернул HTTP ' + response.status + '.');
-                    }
-                    return response.text();
-                }).then(function (text) {
-                    var data;
-                    try {
-                        data = JSON.parse(text);
-                    } catch (e) {
-                        throw new Error('Сервер вернул некорректный ответ.');
-                    }
-                    if (!data.success) {
-                        throw new Error('Партия не обработана.');
-                    }
+                    return response.text().then(function (text) {
+                        var data;
+                        try {
+                            data = JSON.parse(text.replace(/^\uFEFF/, '').trim());
+                        } catch (e) {
+                            console.error('Section images queue response:', text);
+                            var details = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+                            throw new Error('HTTP ' + response.status + '. Некорректный ответ' + (details ? ': ' + details : '.'));
+                        }
+                        if (!response.ok || !data.success) {
+                            var message = data.errors && data.errors.length ? data.errors.join(' ') : 'Партия не обработана.';
+                            throw new Error('HTTP ' + response.status + ': ' + message);
+                        }
+                        return data;
+                    });
+                }).then(function (data) {
                     completed += batches[index].length;
                     progress.value = completed;
                     if (data.succeeded === 0 && data.errors.length > 0) {
