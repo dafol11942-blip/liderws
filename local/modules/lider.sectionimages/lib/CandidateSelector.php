@@ -4,12 +4,15 @@ namespace Lider\SectionImages;
 
 class CandidateSelector
 {
-    private const BRAND_PATTERN = '/(?<![a-z0-9а-яё])(?:lada|ваз|автоваз|jac|torino|4baby|martin\s+noir|bosch|brembo|febi|valeo|sachs|zf|mahle|knecht|mann(?:-filter)?|hengst|ngk|denso|delphi|gates|dayco|skf|ina|fag|luk|bilstein|lemforder|lemförder|ate|textar|trw|wagner|ferodo|mintex|nissens|hella|osram|philips|kayaba|kyb|monroe|gabriel|sakura|filtron|fram|purflux|champion|beru|autolite|motorcraft|acdelco|ac-delco|mobil|castrol|shell|liquimoly|liqui-moly|motul|total|elf|zic|lukoil|лукойл|g-energy|rosneft|роснефть|sintec|синтек|gazprom|газпром|toyota|тойота|nissan|ниссан|renault|рено|volkswagen|фольксваген|vw|audi|ауди|skoda|шкода|mercedes|мерседес|bmw|бмв|ford|форд|chevrolet|шевроле|opel|опель|hyundai|хендай|kia|киа|mitsubishi|мицубиси|mazda|мазда|honda|хонда|suzuki|сузуки|subaru|субару|peugeot|пежо|citroen|ситроен|volvo|вольво|gaz|газ|uaz|уаз)(?![a-z0-9а-яё])/iu';
+    private const BRAND_PATTERN = '/(?<![a-z0-9а-яё])(?:lada|ваз|автоваз|jac|torino|4baby|martin\s+noir|happy\s+baby|amarobaby|joie|rant|costa|renata|panasonic|gp|chery|чери|bosch|brembo|febi|valeo|sachs|zf|mahle|knecht|mann(?:-filter)?|hengst|ngk|denso|delphi|gates|dayco|skf|ina|fag|luk|bilstein|lemforder|lemförder|ate|textar|trw|wagner|ferodo|mintex|nissens|hella|osram|philips|kayaba|kyb|monroe|gabriel|sakura|filtron|fram|purflux|champion|beru|autolite|motorcraft|acdelco|ac-delco|mobil|castrol|shell|liquimoly|liqui-moly|motul|total|elf|zic|lukoil|лукойл|g-energy|rosneft|роснефть|sintec|синтек|gazprom|газпром|toyota|тойота|nissan|ниссан|renault|рено|volkswagen|фольксваген|vw|audi|ауди|skoda|шкода|mercedes|мерседес|bmw|бмв|ford|форд|chevrolet|шевроле|opel|опель|hyundai|хендай|kia|киа|mitsubishi|мицубиси|mazda|мазда|honda|хонда|suzuki|сузуки|subaru|субару|peugeot|пежо|citroen|ситроен|volvo|вольво|gaz|газ|uaz|уаз)(?![a-z0-9а-яё])/iu';
 
     private const QUERY_MAP = [
-        'батарейка' => 'батарейки для автомобильных брелоков и ключей',
-        'брызговики' => 'универсальные автомобильные брызговики',
-        'бустеры, детские кресла' => 'автомобильные детские кресла и бустеры',
+        'ароматизаторы' => 'автомобильный ароматизатор без упаковки',
+        'багажник' => 'универсальный багажник на крышу автомобиля рейлинги поперечины',
+        'бар-подлокотник' => 'универсальный автомобильный подлокотник бокс',
+        'батарейка' => 'батарейка таблетка CR2032 для автомобильного брелока без упаковки',
+        'брызговики' => 'универсальные автомобильные брызговики без упаковки',
+        'бустеры, детские кресла' => 'детский автомобильный бустер без упаковки',
         'воронка' => 'автомобильная воронка для масла и технических жидкостей',
         'все для тех. осмотра' => 'автомобильный набор для техосмотра',
         'все для техосмотра' => 'автомобильный набор для техосмотра',
@@ -28,9 +31,9 @@ class CandidateSelector
             $name = trim($sectionName);
         }
         $normalizedName = mb_strtolower(str_replace('ё', 'е', $name));
-        $query = self::QUERY_MAP[$normalizedName] ?? 'автомобильные запчасти ' . $name;
+        $query = self::QUERY_MAP[$normalizedName] ?? $name . ' автомобильный без упаковки';
 
-        return $query . ' белый фон без логотипа без надписей';
+        return $query . ' изолировано белый фон без логотипа без надписей';
     }
 
     public function select(array $response, string $sectionName, int $limit = 5): array

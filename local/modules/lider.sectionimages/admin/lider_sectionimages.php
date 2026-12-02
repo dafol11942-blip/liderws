@@ -36,9 +36,9 @@ $apiKey = $hasEnvironmentKey
 if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
     $_SESSION[$sessionKey] = [];
 }
-if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 2) {
+if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 3) {
     $_SESSION[$sessionKey] = [];
-    $_SESSION[$sessionKey . '_VERSION'] = 2;
+    $_SESSION[$sessionKey . '_VERSION'] = 3;
 }
 
 if (($_GET['action'] ?? '') === 'preview') {
@@ -131,7 +131,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             usleep(1100000);
                         }
                         try {
-                            $_SESSION[$sessionKey][$sectionId] = $service->findCandidates($emptySections[$sectionId]);
+                            $_SESSION[$sessionKey][$sectionId] = $service->findCandidates(
+                                $emptySections[$sectionId],
+                                (string)($_POST['query_overrides'][$sectionId] ?? '')
+                            );
                             $successes[] = 'Для раздела «' . $emptySections[$sectionId]['NAME'] . '» подобраны изображения.';
                         } catch (Throwable $e) {
                             $errors[] = 'Раздел «' . $emptySections[$sectionId]['NAME'] . '»: ' . $e->getMessage();
@@ -225,7 +228,7 @@ if ($successes) {
 .lsi-candidate img { display: block; width: 100%; height: 125px; object-fit: contain; background: #fff; }
 .lsi-candidate--unavailable { opacity: .55; cursor: not-allowed; }
 .lsi-candidate--unavailable img { visibility: hidden; }
-.lsi-candidate--unavailable::after { content: "Изображение недоступно"; position: absolute; top: 60px; left: 4px; right: 4px; text-align: center; color: #a33; font-size: 11px; }
+.lsi-candidate--unavailable::after { content: attr(data-reason); position: absolute; top: 60px; left: 4px; right: 4px; text-align: center; color: #a33; font-size: 11px; }
 .lsi-candidate__title { display: block; height: 32px; overflow: hidden; margin-top: 7px; font-size: 11px; line-height: 14px; }
 .lsi-candidate__meta { display: block; margin-top: 4px; color: #667482; font-size: 11px; }
 .lsi-table input { vertical-align: middle; }
@@ -330,16 +333,21 @@ if ($successes) {
                 <tr class="adm-list-table-header">
                     <td style="width:35px"></td>
                     <td>Раздел</td>
-                    <td style="width:160px">Ветка</td>
-                    <td style="width:90px">ID</td>
+                    <td style="width:38%">Свой запрос (необязательно)</td>
+                    <td style="width:120px">Ветка</td>
+                    <td style="width:70px">ID</td>
                 </tr>
                 </thead>
                 <tbody>
                 <?php foreach ($sections as $sectionId => $section): ?>
+                    <?php $defaultQuery = (new CandidateSelector())->buildQuery($section['NAME']); ?>
                     <tr>
                         <td><input class="lsi-section-checkbox" type="checkbox" name="section_ids[]" value="<?= (int)$sectionId ?>"></td>
                         <td>
                             <a href="<?= $h($section['URL']) ?>" target="_blank" rel="noopener"><?= $h($section['PATH']) ?></a>
+                        </td>
+                        <td>
+                            <input class="adm-input" style="width:100%;min-width:240px" type="text" name="query_overrides[<?= (int)$sectionId ?>]" value="<?= $h($_POST['query_overrides'][$sectionId] ?? '') ?>" placeholder="<?= $h($defaultQuery) ?>" maxlength="300">
                         </td>
                         <td><?= $h($section['BRANCH']) ?></td>
                         <td><?= (int)$sectionId ?></td>
@@ -370,10 +378,14 @@ if ($successes) {
         });
     }
 
-    var markUnavailable = function (image) {
+    var markUnavailable = function (image, reason) {
         var label = image.closest('.lsi-candidate');
         var section = image.closest('.lsi-section-card');
         var radio = label.querySelector('input[type="radio"]');
+        if (label.classList.contains('lsi-candidate--unavailable')) {
+            return;
+        }
+        label.dataset.reason = reason;
         label.classList.add('lsi-candidate--unavailable');
         radio.disabled = true;
         radio.checked = false;
@@ -386,10 +398,48 @@ if ($successes) {
             }
         }
     };
+    var hasLightBackground = function (image) {
+        try {
+            var canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            var context = canvas.getContext('2d');
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, 64, 64);
+            context.drawImage(image, 0, 0, 64, 64);
+            var corners = [[0, 0], [56, 0], [0, 56], [56, 56]];
+            var lightCorners = 0;
+            corners.forEach(function (corner) {
+                var pixels = context.getImageData(corner[0], corner[1], 8, 8).data;
+                var lightPixels = 0;
+                for (var i = 0; i < pixels.length; i += 4) {
+                    var min = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+                    var max = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+                    if (min >= 232 && max - min <= 20) {
+                        lightPixels++;
+                    }
+                }
+                if (lightPixels / 64 >= 0.7) {
+                    lightCorners++;
+                }
+            });
+            return lightCorners >= 3;
+        } catch (e) {
+            return true;
+        }
+    };
+    var checkImage = function (image) {
+        if (image.naturalWidth === 0) {
+            markUnavailable(image, 'Изображение недоступно');
+        } else if (!hasLightBackground(image)) {
+            markUnavailable(image, 'Фон не белый');
+        }
+    };
     document.querySelectorAll('.lsi-candidate img').forEach(function (image) {
-        image.addEventListener('error', function () { markUnavailable(image); });
-        if (image.complete && image.naturalWidth === 0) {
-            markUnavailable(image);
+        image.addEventListener('error', function () { markUnavailable(image, 'Изображение недоступно'); });
+        image.addEventListener('load', function () { checkImage(image); });
+        if (image.complete) {
+            checkImage(image);
         }
     });
 })();

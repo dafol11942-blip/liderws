@@ -26,9 +26,11 @@ class SectionImageService
         $this->sections = $sections;
     }
 
-    public function findCandidates(array $section): array
+    public function findCandidates(array $section, string $customQuery = ''): array
     {
-        $query = $this->selector->buildQuery($section['NAME']);
+        $query = trim($customQuery) !== ''
+            ? mb_substr(trim($customQuery), 0, 300)
+            : $this->selector->buildQuery($section['NAME']);
         $response = $this->client->search($query, 30);
         $candidates = $this->selector->select($response, $section['NAME']);
         if (!$candidates) {
