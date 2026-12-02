@@ -1,0 +1,119 @@
+<?php
+
+namespace Lider\SectionImages;
+
+class CandidateSelector
+{
+    private const BRAND_PATTERN = '/(?<![a-z0-9а-яё])(?:lada|ваз|автоваз|bosch|brembo|febi|valeo|sachs|zf|mahle|knecht|mann(?:-filter)?|hengst|ngk|denso|delphi|gates|dayco|skf|ina|fag|luk|bilstein|lemforder|lemförder|ate|textar|trw|wagner|ferodo|mintex|nissens|hella|osram|philips|kayaba|kyb|monroe|gabriel|sakura|filtron|fram|purflux|champion|beru|autolite|motorcraft|acdelco|ac-delco|mobil|castrol|shell|liquimoly|liqui-moly|motul|total|elf|zic|lukoil|лукойл|g-energy|rosneft|роснефть|sintec|синтек|gazprom|газпром|toyota|тойота|nissan|ниссан|renault|рено|volkswagen|фольксваген|vw|audi|ауди|skoda|шкода|mercedes|мерседес|bmw|бмв|ford|форд|chevrolet|шевроле|opel|опель|hyundai|хендай|kia|киа|mitsubishi|мицубиси|mazda|мазда|honda|хонда|suzuki|сузуки|subaru|субару|peugeot|пежо|citroen|ситроен|volvo|вольво|gaz|газ|uaz|уаз)(?![a-z0-9а-яё])/iu';
+
+    public function buildQuery(string $sectionName): string
+    {
+        $name = preg_replace(
+            '/(?<![\p{L}\p{N}_])(?:ваз|lada|иномарки)(?![\p{L}\p{N}_])/iu',
+            ' ',
+            $sectionName
+        );
+        $name = trim((string)preg_replace('/\s+/u', ' ', (string)$name));
+        if ($name === '') {
+            $name = trim($sectionName);
+        }
+
+        return $name . ' автозапчасть белый фон без логотипа';
+    }
+
+    public function select(array $response, string $sectionName, int $limit = 5): array
+    {
+        $selected = [];
+        foreach (($response['results'] ?? []) as $position => $result) {
+            $imageUrl = trim((string)($result['thumbnail']['src'] ?? ''));
+            if (!$this->isValidWebUrl($imageUrl, true)) {
+                continue;
+            }
+
+            $title = trim((string)($result['title'] ?? ''));
+            $pageUrl = trim((string)($result['url'] ?? ''));
+            $source = trim((string)($result['source'] ?? ''));
+            $originalUrl = trim((string)($result['properties']['url'] ?? ''));
+            $metadata = implode(' ', [$title, $pageUrl, $source, $originalUrl]);
+            if (preg_match(self::BRAND_PATTERN, $metadata)) {
+                continue;
+            }
+            if (preg_match('/(?:логотип|logo|упаковк|коллаж|черт[её]ж|схема\s+(?:двигателя|устройства))/iu', $title)) {
+                continue;
+            }
+
+            $width = (int)($result['thumbnail']['width'] ?? $result['properties']['width'] ?? 0);
+            $height = (int)($result['thumbnail']['height'] ?? $result['properties']['height'] ?? 0);
+            if (($width > 0 && $width < 120) || ($height > 0 && $height < 120)) {
+                continue;
+            }
+
+            $score = $this->score($result, $sectionName, $width, $height);
+            $selected[] = [
+                'id' => hash('sha256', $imageUrl),
+                'title' => $title !== '' ? $title : $sectionName,
+                'image_url' => $imageUrl,
+                'page_url' => $this->isValidWebUrl($pageUrl) ? $pageUrl : '',
+                'source' => $source,
+                'width' => $width,
+                'height' => $height,
+                'confidence' => (string)($result['confidence'] ?? ''),
+                'score' => $score,
+                'position' => (int)$position,
+            ];
+        }
+
+        usort($selected, static function (array $a, array $b): int {
+            return [$b['score'], $a['position']] <=> [$a['score'], $b['position']];
+        });
+
+        return array_slice($selected, 0, $limit);
+    }
+
+    private function score(array $result, string $sectionName, int $width, int $height): int
+    {
+        $score = match ((string)($result['confidence'] ?? '')) {
+            'high' => 30,
+            'medium' => 15,
+            default => 0,
+        };
+
+        if ($width >= 300 && $height >= 300) {
+            $score += 10;
+        }
+        if ($width > 0 && $height > 0) {
+            $ratio = $width / $height;
+            if ($ratio >= 0.75 && $ratio <= 1.33) {
+                $score += 10;
+            } elseif ($ratio >= 0.4 && $ratio <= 2.5) {
+                $score += 5;
+            }
+        }
+
+        $title = (string)($result['title'] ?? '');
+        if (preg_match('/(?:бел(?:ый|ом)\s+фон|white\s+background|изолирован|isolated)/iu', $title)) {
+            $score += 8;
+        }
+
+        $cleanName = trim((string)preg_replace(
+            '/(?<![\p{L}\p{N}_])(?:ваз|lada|иномарки)(?![\p{L}\p{N}_])/iu',
+            ' ',
+            $sectionName
+        ));
+        if ($cleanName !== '' && mb_stripos($title, $cleanName) !== false) {
+            $score += 10;
+        }
+
+        return $score;
+    }
+
+    private function isValidWebUrl(string $url, bool $httpsOnly = false): bool
+    {
+        if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
+            return false;
+        }
+        $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
+
+        return $httpsOnly ? $scheme === 'https' : in_array($scheme, ['http', 'https'], true);
+    }
+}
