@@ -36,6 +36,42 @@ $apiKey = $hasEnvironmentKey
 if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
     $_SESSION[$sessionKey] = [];
 }
+if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 2) {
+    $_SESSION[$sessionKey] = [];
+    $_SESSION[$sessionKey . '_VERSION'] = 2;
+}
+
+if (($_GET['action'] ?? '') === 'preview') {
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    $sectionId = (int)($_GET['section_id'] ?? 0);
+    $candidateId = (string)($_GET['candidate_id'] ?? '');
+    $candidate = null;
+    foreach (($_SESSION[$sessionKey][$sectionId]['candidates'] ?? []) as $item) {
+        if (hash_equals((string)$item['id'], $candidateId)) {
+            $candidate = $item;
+            break;
+        }
+    }
+    if (!$candidate) {
+        http_response_code(404);
+        exit;
+    }
+
+    try {
+        $image = (new ImageDownloader())->download((string)$candidate['image_url']);
+        header('Content-Type: ' . $image['mime']);
+        header('Content-Length: ' . filesize($image['tmp_path']));
+        header('Cache-Control: private, max-age=86400');
+        header('X-Content-Type-Options: nosniff');
+        readfile($image['tmp_path']);
+        unlink($image['tmp_path']);
+    } catch (Throwable $e) {
+        http_response_code(502);
+    }
+    exit;
+}
 
 $createService = static function () use ($apiKey, $sectionsRepository): SectionImageService {
     return new SectionImageService(
@@ -187,6 +223,9 @@ if ($successes) {
 .lsi-candidate:has(input:checked) { border-color: #2e89c7; box-shadow: 0 0 0 1px #2e89c7; }
 .lsi-candidate input { position: absolute; top: 8px; left: 8px; }
 .lsi-candidate img { display: block; width: 100%; height: 125px; object-fit: contain; background: #fff; }
+.lsi-candidate--unavailable { opacity: .55; cursor: not-allowed; }
+.lsi-candidate--unavailable img { visibility: hidden; }
+.lsi-candidate--unavailable::after { content: "Изображение недоступно"; position: absolute; top: 60px; left: 4px; right: 4px; text-align: center; color: #a33; font-size: 11px; }
 .lsi-candidate__title { display: block; height: 32px; overflow: hidden; margin-top: 7px; font-size: 11px; line-height: 14px; }
 .lsi-candidate__meta { display: block; margin-top: 4px; color: #667482; font-size: 11px; }
 .lsi-table input { vertical-align: middle; }
@@ -242,9 +281,10 @@ if ($successes) {
                     <div class="lsi-query">Запрос: <?= $h($found['query']) ?></div>
                     <div class="lsi-candidates">
                         <?php foreach ($found['candidates'] as $index => $candidate): ?>
+                            <?php $previewUrl = $actionUrl . '&action=preview&section_id=' . (int)$sectionId . '&candidate_id=' . rawurlencode($candidate['id']); ?>
                             <label class="lsi-candidate">
                                 <input type="radio" name="choices[<?= (int)$sectionId ?>]" value="<?= $h($candidate['id']) ?>" <?= $index === 0 ? 'checked' : '' ?>>
-                                <img src="<?= $h($candidate['image_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer">
+                                <img src="<?= $h($previewUrl) ?>" alt="" loading="lazy">
                                 <span class="lsi-candidate__title" title="<?= $h($candidate['title']) ?>"><?= $h($candidate['title']) ?></span>
                                 <span class="lsi-candidate__meta">
                                     <?php if ($candidate['width'] > 0 && $candidate['height'] > 0): ?>
@@ -329,6 +369,29 @@ if ($successes) {
             checkboxes.forEach(function (checkbox) { checkbox.checked = false; });
         });
     }
+
+    var markUnavailable = function (image) {
+        var label = image.closest('.lsi-candidate');
+        var section = image.closest('.lsi-section-card');
+        var radio = label.querySelector('input[type="radio"]');
+        label.classList.add('lsi-candidate--unavailable');
+        radio.disabled = true;
+        radio.checked = false;
+        if (!section.querySelector('input[type="radio"]:checked')) {
+            var next = section.querySelector('input[type="radio"]:not(:disabled)');
+            if (next) {
+                next.checked = true;
+            } else {
+                section.querySelector('input[name="apply_sections[]"]').checked = false;
+            }
+        }
+    };
+    document.querySelectorAll('.lsi-candidate img').forEach(function (image) {
+        image.addEventListener('error', function () { markUnavailable(image); });
+        if (image.complete && image.naturalWidth === 0) {
+            markUnavailable(image);
+        }
+    });
 })();
 </script>
 

@@ -29,7 +29,7 @@ class SectionImageService
     public function findCandidates(array $section): array
     {
         $query = $this->selector->buildQuery($section['NAME']);
-        $response = $this->client->search($query);
+        $response = $this->client->search($query, 30);
         $candidates = $this->selector->select($response, $section['NAME']);
         if (!$candidates) {
             throw new RuntimeException('Не найдено подходящих нейтральных изображений.');
