@@ -6,6 +6,7 @@ use Bitrix\Main\Localization\Loc;
 use Lider\SectionImages\BraveImageClient;
 use Lider\SectionImages\CandidateSelector;
 use Lider\SectionImages\ImageDownloader;
+use Lider\SectionImages\PreviewStore;
 use Lider\SectionImages\SectionImageService;
 use Lider\SectionImages\SectionRepository;
 
@@ -60,13 +61,13 @@ if (($_GET['action'] ?? '') === 'preview') {
     }
 
     try {
-        $image = (new ImageDownloader())->download((string)$candidate['image_url']);
+        $store = new PreviewStore(new ImageDownloader());
+        $image = $store->get($candidateId, (string)$candidate['image_url']);
         header('Content-Type: ' . $image['mime']);
         header('Content-Length: ' . filesize($image['tmp_path']));
         header('Cache-Control: private, max-age=86400');
         header('X-Content-Type-Options: nosniff');
         readfile($image['tmp_path']);
-        unlink($image['tmp_path']);
     } catch (Throwable $e) {
         http_response_code(502);
     }
@@ -312,7 +313,7 @@ if ($successes) {
                             <?php $previewUrl = $actionUrl . '&action=preview&section_id=' . (int)$sectionId . '&candidate_id=' . rawurlencode($candidate['id']); ?>
                             <label class="lsi-candidate">
                                 <input type="radio" name="choices[<?= (int)$sectionId ?>]" value="<?= $h($candidate['id']) ?>" <?= $index === 0 ? 'checked' : '' ?>>
-                                <img src="<?= $h($previewUrl) ?>" alt="" loading="lazy">
+                                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" data-preview-src="<?= $h($previewUrl) ?>" alt="">
                                 <span class="lsi-candidate__title" title="<?= $h($candidate['title']) ?>"><?= $h($candidate['title']) ?></span>
                                 <span class="lsi-candidate__meta">
                                     <?php if ($candidate['width'] > 0 && $candidate['height'] > 0): ?>
@@ -564,15 +565,15 @@ if ($successes) {
                 for (var i = 0; i < pixels.length; i += 4) {
                     var min = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
                     var max = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
-                    if (min >= 232 && max - min <= 20) {
+                    if (min >= 215 && max - min <= 25) {
                         lightPixels++;
                     }
                 }
-                if (lightPixels / 64 >= 0.7) {
+                if (lightPixels / 64 >= 0.6) {
                     lightCorners++;
                 }
             });
-            return lightCorners >= 3;
+            return lightCorners >= 2;
         } catch (e) {
             return true;
         }
@@ -584,13 +585,50 @@ if ($successes) {
             markUnavailable(image, 'Фон не белый');
         }
     };
-    document.querySelectorAll('.lsi-candidate img').forEach(function (image) {
-        image.addEventListener('error', function () { markUnavailable(image, 'Изображение недоступно'); });
-        image.addEventListener('load', function () { checkImage(image); });
-        if (image.complete) {
-            checkImage(image);
+
+    var previewQueue = [];
+    var activePreviews = 0;
+    var loadNextPreviews = function () {
+        while (activePreviews < 4 && previewQueue.length > 0) {
+            let image = previewQueue.shift();
+            activePreviews++;
+            image.addEventListener('load', function () {
+                checkImage(image);
+                activePreviews--;
+                loadNextPreviews();
+            }, {once: true});
+            image.addEventListener('error', function () {
+                markUnavailable(image, 'Изображение недоступно');
+                activePreviews--;
+                loadNextPreviews();
+            }, {once: true});
+            image.src = image.dataset.previewSrc;
         }
-    });
+    };
+    var queuePreview = function (image) {
+        if (image.dataset.queued) {
+            return;
+        }
+        image.dataset.queued = '1';
+        previewQueue.push(image);
+        loadNextPreviews();
+    };
+
+    if ('IntersectionObserver' in window) {
+        var observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                if (entry.isIntersecting) {
+                    observer.unobserve(entry.target);
+                    queuePreview(entry.target);
+                }
+            });
+        }, {rootMargin: '400px 0px'});
+        document.querySelectorAll('.lsi-candidate img[data-preview-src]').forEach(function (image) {
+            observer.observe(image);
+        });
+    } else {
+        document.querySelectorAll('.lsi-candidate img[data-preview-src]').forEach(queuePreview);
+    }
 })();
 </script>
 
