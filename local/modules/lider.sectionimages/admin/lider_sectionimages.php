@@ -5,6 +5,7 @@ use Bitrix\Main\Loader;
 use Bitrix\Main\Localization\Loc;
 use Lider\SectionImages\BraveImageClient;
 use Lider\SectionImages\CandidateSelector;
+use Lider\SectionImages\CandidateStore;
 use Lider\SectionImages\ImageDownloader;
 use Lider\SectionImages\PreviewStore;
 use Lider\SectionImages\SectionImageService;
@@ -34,12 +35,10 @@ $apiKey = $hasEnvironmentKey
     ? trim($environmentKey)
     : trim((string)Option::get($moduleId, 'brave_api_key', ''));
 
-if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
-    $_SESSION[$sessionKey] = [];
-}
-if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 6) {
-    $_SESSION[$sessionKey] = [];
-    $_SESSION[$sessionKey . '_VERSION'] = 6;
+$candidateStore = new CandidateStore((int)$USER->GetID());
+if (!$candidateStore->all() && !empty($_SESSION[$sessionKey]) && is_array($_SESSION[$sessionKey])) {
+    $candidateStore->replace($_SESSION[$sessionKey]);
+    unset($_SESSION[$sessionKey]);
 }
 
 if (($_GET['action'] ?? '') === 'preview') {
@@ -49,7 +48,7 @@ if (($_GET['action'] ?? '') === 'preview') {
     $sectionId = (int)($_GET['section_id'] ?? 0);
     $candidateId = (string)($_GET['candidate_id'] ?? '');
     $candidate = null;
-    foreach (($_SESSION[$sessionKey][$sectionId]['candidates'] ?? []) as $item) {
+    foreach (($candidateStore->get($sectionId)['candidates'] ?? []) as $item) {
         if (hash_equals((string)$item['id'], $candidateId)) {
             $candidate = $item;
             break;
@@ -114,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         } elseif ($action === 'clear_candidates') {
-            $_SESSION[$sessionKey] = [];
+            $candidateStore->clear();
             $successes[] = 'Результаты подбора очищены.';
         } elseif ($action === 'search') {
             $selectedIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['section_ids'] ?? [])))));
@@ -139,10 +138,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             usleep(1100000);
                         }
                         try {
-                            $_SESSION[$sessionKey][$sectionId] = $service->findCandidates(
+                            $candidateStore->put($sectionId, $service->findCandidates(
                                 $emptySections[$sectionId],
                                 (string)($_POST['query_overrides'][$sectionId] ?? '')
-                            );
+                            ));
                             $successes[] = 'Для раздела «' . $emptySections[$sectionId]['NAME'] . '» подобраны изображения.';
                         } catch (Throwable $e) {
                             $errors[] = 'Раздел «' . $emptySections[$sectionId]['NAME'] . '»: ' . $e->getMessage();
@@ -165,7 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     $service = $createService();
                     foreach ($selectedIds as $sectionId) {
-                        $found = $_SESSION[$sessionKey][$sectionId] ?? null;
+                        $found = $candidateStore->get($sectionId);
                         if (!is_array($found)) {
                             $errors[] = 'Результаты поиска для раздела #' . $sectionId . ' устарели. Выполните подбор повторно.';
                             continue;
@@ -184,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         try {
                             $service->assign($sectionId, $candidate);
-                            unset($_SESSION[$sessionKey][$sectionId]);
+                            $candidateStore->remove($sectionId);
                             $successes[] = 'Изображение сохранено для раздела «' . $found['section']['NAME'] . '».';
                         } catch (Throwable $e) {
                             $errors[] = 'Раздел «' . $found['section']['NAME'] . '»: ' . $e->getMessage();
@@ -223,7 +222,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'errors' => $errors,
         'successes' => $successes,
     ];
-    LocalRedirect($actionUrl . (!empty($_SESSION[$sessionKey]) ? '#lsi-results' : ''));
+    LocalRedirect($actionUrl . ($candidateStore->all() ? '#lsi-results' : ''));
     exit;
 }
 
@@ -239,7 +238,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !empty($_SESSION[$sessionKey . '_QU
 }
 
 $sections = $sectionsRepository->getEmptySections();
-$foundSections = array_intersect_key($_SESSION[$sessionKey], $sections);
+$foundSections = array_intersect_key($candidateStore->all(), $sections);
 
 $APPLICATION->SetTitle(Loc::getMessage('LIDER_SECTIONIMAGES_PAGE_TITLE'));
 require_once $_SERVER['DOCUMENT_ROOT'] . '/bitrix/modules/main/include/prolog_admin_after.php';
@@ -313,66 +312,14 @@ if ($successes) {
     Права на использование внешних изображений также необходимо учитывать.
 </div>
 
-<?php if ($foundSections): ?>
-<div class="lsi-panel" id="lsi-results" data-queue-url="/local/modules/lider.sectionimages/admin/queue.php?lang=<?= LANGUAGE_ID ?>">
-    <h2>Результаты подбора</h2>
-    <form method="post" action="<?= $h($actionUrl) ?>#lsi-results">
-        <?= bitrix_sessid_post() ?>
-        <input type="hidden" name="action" value="apply">
-        <div class="lsi-section-grid">
-            <?php foreach ($foundSections as $sectionId => $found): ?>
-                <div class="lsi-section-card" data-section-id="<?= (int)$sectionId ?>">
-                    <div class="lsi-section-card__head">
-                        <input type="checkbox" name="apply_sections[]" value="<?= (int)$sectionId ?>" id="lsi-apply-<?= (int)$sectionId ?>" checked>
-                        <div>
-                            <label class="lsi-section-card__title" for="lsi-apply-<?= (int)$sectionId ?>"><?= $h($found['section']['NAME']) ?></label>
-                            <div class="lsi-muted">#<?= (int)$sectionId ?> · <?= $h($found['section']['BRANCH']) ?></div>
-                        </div>
-                    </div>
-                    <div class="lsi-query">Запрос: <?= $h($found['query']) ?></div>
-                    <div class="lsi-candidates">
-                        <?php foreach ($found['candidates'] as $index => $candidate): ?>
-                            <?php $previewUrl = $actionUrl . '&action=preview&section_id=' . (int)$sectionId . '&candidate_id=' . rawurlencode($candidate['id']); ?>
-                            <label class="lsi-candidate">
-                                <input type="radio" name="choices[<?= (int)$sectionId ?>]" value="<?= $h($candidate['id']) ?>" <?= $index === 0 ? 'checked' : '' ?>>
-                                <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" data-preview-src="<?= $h($previewUrl) ?>" alt="">
-                                <span class="lsi-candidate__title" title="<?= $h($candidate['title']) ?>"><?= $h($candidate['title']) ?></span>
-                                <span class="lsi-candidate__meta">
-                                    <?php if ($candidate['width'] > 0 && $candidate['height'] > 0): ?>
-                                        <?= (int)$candidate['width'] ?>×<?= (int)$candidate['height'] ?>
-                                    <?php endif; ?>
-                                    <?php if ($candidate['page_url'] !== ''): ?>
-                                        · <a href="<?= $h($candidate['page_url']) ?>" target="_blank" rel="noopener noreferrer nofollow">источник</a>
-                                    <?php endif; ?>
-                                </span>
-                            </label>
-                        <?php endforeach; ?>
-                    </div>
-                    <div class="lsi-toolbar">
-                        <button class="adm-btn lsi-dismiss" type="button" data-section-id="<?= (int)$sectionId ?>">Ни один вариант не подходит</button>
-                        <span class="lsi-dismiss-status lsi-muted" aria-live="polite"></span>
-                    </div>
-                </div>
-            <?php endforeach; ?>
-        </div>
-        <div class="lsi-toolbar">
-            <input class="adm-btn adm-btn-green" type="submit" value="Сохранить выбранные изображения">
-        </div>
-    </form>
-    <form method="post" action="<?= $h($actionUrl) ?>">
-        <?= bitrix_sessid_post() ?>
-        <input type="hidden" name="action" value="clear_candidates">
-        <input class="adm-btn" type="submit" value="Очистить результаты">
-    </form>
-</div>
-<?php endif; ?>
+<?php require __DIR__ . '/results_panel.php'; ?>
 
 <div class="lsi-panel">
     <h2>Разделы без изображений <span class="lsi-muted">(<?= count($sections) ?>)</span></h2>
     <?php if (!$sections): ?>
         <p>Во всех доступных разделах каталога заполнено поле «Изображение».</p>
     <?php else: ?>
-        <form method="post" action="<?= $h($actionUrl) ?>#lsi-results" id="lsi-search-form" data-queue-url="/local/modules/lider.sectionimages/admin/queue.php?lang=<?= LANGUAGE_ID ?>">
+        <form method="post" action="<?= $h($actionUrl) ?>#lsi-results" id="lsi-search-form" data-queue-url="/local/modules/lider.sectionimages/admin/queue.php?lang=<?= LANGUAGE_ID ?>" data-results-url="/local/modules/lider.sectionimages/admin/results.php?lang=<?= LANGUAGE_ID ?>">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="search">
             <div id="lsi-queue" style="display:none;margin:12px 0">
@@ -480,7 +427,7 @@ if ($successes) {
 
             var showResults = function () {
                 title.textContent = 'Загружаем результаты…';
-                var resultsUrl = searchForm.action.split('#')[0];
+                var resultsUrl = searchForm.dataset.resultsUrl;
                 resultsUrl += (resultsUrl.indexOf('?') === -1 ? '?' : '&') + 'results=' + Date.now();
                 fetch(resultsUrl, {credentials: 'same-origin', cache: 'no-store'})
                     .then(function (response) {

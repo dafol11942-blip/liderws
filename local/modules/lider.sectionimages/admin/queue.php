@@ -4,6 +4,7 @@ use Bitrix\Main\Config\Option;
 use Bitrix\Main\Loader;
 use Lider\SectionImages\BraveImageClient;
 use Lider\SectionImages\CandidateSelector;
+use Lider\SectionImages\CandidateStore;
 use Lider\SectionImages\ImageDownloader;
 use Lider\SectionImages\SectionImageService;
 use Lider\SectionImages\SectionRepository;
@@ -39,13 +40,18 @@ Loader::includeModule('iblock');
 
 $moduleId = 'lider.sectionimages';
 $sessionKey = 'LIDER_SECTION_IMAGES_CANDIDATES';
+$candidateStore = new CandidateStore((int)$USER->GetID());
+if (!$candidateStore->all() && !empty($_SESSION[$sessionKey]) && is_array($_SESSION[$sessionKey])) {
+    $candidateStore->replace($_SESSION[$sessionKey]);
+    unset($_SESSION[$sessionKey]);
+}
 
 if (($_POST['action'] ?? '') === 'dismiss') {
     $sectionId = (int)($_POST['section_id'] ?? 0);
     if ($sectionId <= 0) {
         $respond(['success' => false, 'errors' => ['Не указан раздел.']], 422);
     }
-    unset($_SESSION[$sessionKey][$sectionId]);
+    $candidateStore->remove($sectionId);
     $respond(['success' => true]);
 }
 
@@ -65,9 +71,6 @@ if ($apiKey === '') {
     $respond(['success' => false, 'errors' => ['Не задан ключ Brave Search API.']], 422);
 }
 
-if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
-    $_SESSION[$sessionKey] = [];
-}
 
 $errors = [];
 $successes = [];
@@ -92,10 +95,10 @@ try {
             usleep(1100000);
         }
         try {
-            $_SESSION[$sessionKey][$sectionId] = $service->findCandidates(
+            $candidateStore->put($sectionId, $service->findCandidates(
                 $emptySections[$sectionId],
                 (string)($_POST['query_overrides'][$sectionId] ?? '')
-            );
+            ));
             $successes[] = 'Для раздела «' . $emptySections[$sectionId]['NAME'] . '» подобраны изображения.';
         } catch (Throwable $e) {
             $errors[] = 'Раздел «' . $emptySections[$sectionId]['NAME'] . '»: ' . $e->getMessage();
