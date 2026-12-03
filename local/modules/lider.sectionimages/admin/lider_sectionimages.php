@@ -37,9 +37,9 @@ $apiKey = $hasEnvironmentKey
 if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
     $_SESSION[$sessionKey] = [];
 }
-if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 4) {
+if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 5) {
     $_SESSION[$sessionKey] = [];
-    $_SESSION[$sessionKey . '_VERSION'] = 4;
+    $_SESSION[$sessionKey . '_VERSION'] = 5;
 }
 
 if (($_GET['action'] ?? '') === 'preview') {
