@@ -417,6 +417,7 @@ if ($successes) {
             var submit = document.getElementById('lsi-search-submit');
             var progress = document.getElementById('lsi-queue-progress');
             var completed = 0;
+            var queueErrors = [];
             queueRunning = true;
             submit.disabled = true;
             first.disabled = true;
@@ -453,7 +454,15 @@ if ($successes) {
                         first.disabled = false;
                         none.disabled = false;
                         checkboxes.forEach(function (checkbox) { checkbox.disabled = false; });
-                        queue.style.display = 'none';
+                        if (queueErrors.length > 0) {
+                            var uniqueErrors = [...new Set(queueErrors)];
+                            queue.style.display = 'block';
+                            title.textContent = 'Результаты загружены с пропусками';
+                            status.textContent = uniqueErrors.slice(0, 8).join(' ')
+                                + (uniqueErrors.length > 8 ? ' И ещё ошибок: ' + (uniqueErrors.length - 8) + '.' : '');
+                        } else {
+                            queue.style.display = 'none';
+                        }
                         initializePreviewImages(newResults);
                         newResults.scrollIntoView({behavior: 'smooth', block: 'start'});
                     })
@@ -524,10 +533,7 @@ if ($successes) {
                 }).then(function (data) {
                     completed += batches[index].length;
                     progress.value = completed;
-                    if (data.succeeded === 0 && data.errors.length > 0) {
-                        stopQueue('В партии не найдено подходящих изображений.');
-                        return;
-                    }
+                    queueErrors = queueErrors.concat(data.errors || []);
                     runBatch(index + 1);
                 }).catch(function (error) {
                     stopQueue(error.message || 'Ошибка соединения.');
