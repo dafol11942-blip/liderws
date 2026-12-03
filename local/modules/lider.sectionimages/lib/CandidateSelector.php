@@ -71,6 +71,7 @@ class CandidateSelector
                 'id' => hash('sha256', $imageUrl),
                 'title' => $title !== '' ? $title : $sectionName,
                 'image_url' => $imageUrl,
+                'original_url' => $this->isValidWebUrl($originalUrl, true) ? $originalUrl : '',
                 'page_url' => $this->isValidWebUrl($pageUrl) ? $pageUrl : '',
                 'source' => $source,
                 'width' => $width,

@@ -62,7 +62,11 @@ if (($_GET['action'] ?? '') === 'preview') {
 
     try {
         $store = new PreviewStore(new ImageDownloader());
-        $image = $store->get($candidateId, (string)$candidate['image_url']);
+        $image = $store->get(
+            $candidateId,
+            (string)$candidate['image_url'],
+            (string)($candidate['original_url'] ?? '')
+        );
         header('Content-Type: ' . $image['mime']);
         header('Content-Length: ' . filesize($image['tmp_path']));
         header('Cache-Control: private, max-age=86400');
@@ -70,6 +74,9 @@ if (($_GET['action'] ?? '') === 'preview') {
         readfile($image['tmp_path']);
     } catch (Throwable $e) {
         http_response_code(502);
+        header('Content-Type: text/plain; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo mb_substr($e->getMessage(), 0, 300);
     }
     exit;
 }
@@ -609,18 +616,49 @@ if ($successes) {
     var loadNextPreviews = function () {
         while (activePreviews < 4 && previewQueue.length > 0) {
             let image = previewQueue.shift();
+            let settled = false;
+            let finish = function () {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                activePreviews--;
+                loadNextPreviews();
+            };
             activePreviews++;
-            image.addEventListener('load', function () {
-                checkImage(image);
-                activePreviews--;
-                loadNextPreviews();
-            }, {once: true});
-            image.addEventListener('error', function () {
-                markUnavailable(image, 'Изображение недоступно');
-                activePreviews--;
-                loadNextPreviews();
-            }, {once: true});
-            image.src = image.dataset.previewSrc;
+            fetch(image.dataset.previewSrc, {credentials: 'same-origin', cache: 'force-cache'})
+                .then(function (response) {
+                    return response.blob().then(function (blob) {
+                        if (!response.ok) {
+                            return blob.text().then(function (message) {
+                                throw new Error(message || 'HTTP ' + response.status);
+                            });
+                        }
+                        if (!blob.type.startsWith('image/')) {
+                            throw new Error('Сервер вернул не изображение (' + (blob.type || 'неизвестный тип') + ').');
+                        }
+                        return blob;
+                    });
+                })
+                .then(function (blob) {
+                    let objectUrl = URL.createObjectURL(blob);
+                    image.addEventListener('load', function () {
+                        checkImage(image);
+                        URL.revokeObjectURL(objectUrl);
+                        finish();
+                    }, {once: true});
+                    image.addEventListener('error', function () {
+                        markUnavailable(image, 'Браузер не смог открыть изображение');
+                        URL.revokeObjectURL(objectUrl);
+                        finish();
+                    }, {once: true});
+                    image.src = objectUrl;
+                })
+                .catch(function (error) {
+                    image.closest('.lsi-candidate').title = error.message;
+                    markUnavailable(image, (error.message || 'Ошибка загрузки').slice(0, 100));
+                    finish();
+                });
         }
     };
     var queuePreview = function (image) {

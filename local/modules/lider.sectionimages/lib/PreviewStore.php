@@ -23,7 +23,7 @@ class PreviewStore
         $this->directory = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . '/upload/lider.sectionimages/previews';
     }
 
-    public function get(string $candidateId, string $url): array
+    public function get(string $candidateId, string $url, string $originalUrl = ''): array
     {
         if (!preg_match('/^[a-f0-9]{64}$/', $candidateId)) {
             throw new RuntimeException('Некорректный идентификатор изображения.');
@@ -33,7 +33,7 @@ class PreviewStore
             return $cached;
         }
 
-        $image = $this->downloader->download($url);
+        $image = $this->downloader->downloadPreferred($url, $originalUrl);
         if (!is_dir($this->directory) && !mkdir($this->directory, 0755, true) && !is_dir($this->directory)) {
             unlink($image['tmp_path']);
             throw new RuntimeException('Не удалось создать каталог кэша превью.');

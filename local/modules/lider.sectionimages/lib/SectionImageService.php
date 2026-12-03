@@ -55,7 +55,10 @@ class SectionImageService
             throw new RuntimeException('Не выбрано изображение.');
         }
 
-        $downloaded = $this->downloader->download($imageUrl);
+        $downloaded = $this->downloader->downloadPreferred(
+            $imageUrl,
+            trim((string)($candidate['original_url'] ?? ''))
+        );
         $tmpPath = $downloaded['tmp_path'];
         try {
             $file = CFile::MakeFileArray($tmpPath);
