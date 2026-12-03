@@ -475,7 +475,9 @@ if ($successes) {
             progress.value = 0;
 
             var showResults = function () {
-                window.location.assign(searchForm.action.split('#')[0] + '#lsi-results');
+                var resultsUrl = searchForm.action.split('#')[0];
+                resultsUrl += (resultsUrl.indexOf('?') === -1 ? '?' : '&') + 'results=' + Date.now();
+                window.location.assign(resultsUrl + '#lsi-results');
             };
             var stopQueue = function (message) {
                 queueRunning = false;
