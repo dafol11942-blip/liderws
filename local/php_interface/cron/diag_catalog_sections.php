@@ -75,7 +75,7 @@ foreach (CATALOG_BRANCHES as $slug => $branch) {
 
     $root = resolveEffectiveRoot($iblockId);
     echo PHP_EOL . '=== ' . $branch['name'] . " (/catalog/$slug/, инфоблок $iblockId, разделов " . count($sections) . ') ===' . PHP_EOL;
-    echo 'Эффективный корень: #' . $root['rootId'] . ', пропущенные обёртки: ' . ($root['skippedIds'] ? '#' . implode(', #', $root['skippedIds']) : 'нет') . PHP_EOL;
+    echo 'Эффективные корни: #' . implode(', #', $root['rootIds']) . ', пропущенные обёртки: ' . ($root['skippedIds'] ? '#' . implode(', #', $root['skippedIds']) : 'нет') . PHP_EOL;
     echo 'Товаров в ветке всего: ' . (int)CIBlockElement::GetList([], ['IBLOCK_ID' => $iblockId, 'ACTIVE' => 'Y'], [])
         . ', в наличии: ' . (int)CIBlockElement::GetList([], ['IBLOCK_ID' => $iblockId, 'ACTIVE' => 'Y', '>CATALOG_QUANTITY' => 0], [])
         . ', без раздела: ' . (int)CIBlockElement::GetList([], ['IBLOCK_ID' => $iblockId, 'ACTIVE' => 'Y', 'SECTION_ID' => false], []) . PHP_EOL;

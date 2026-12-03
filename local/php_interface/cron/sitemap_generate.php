@@ -115,6 +115,7 @@ foreach (CATALOG_BRANCHES as $branch => $info) {
     $prefix = '/catalog/' . $branch . '/';
     $root = resolveEffectiveRoot($iblockId);
     $hidden = array_flip($root['skippedIds']);
+    $rootIds = array_flip($root['rootIds']);
 
     // Все активные разделы ветки — для подъёма от раздела товара к предкам.
     $sections = [];
@@ -154,7 +155,7 @@ foreach (CATALOG_BRANCHES as $branch => $info) {
     $sectionCount = 0;
     foreach ($usedSections as $sid => $ts) {
         $section = $sections[$sid];
-        if (isset($hidden[$sid]) || $sid === (int)$root['rootId'] || (string)$section['CODE'] === '') {
+        if (isset($hidden[$sid]) || isset($rootIds[$sid]) || (string)$section['CODE'] === '') {
             continue; // технические обёртки 1С (см. resolveEffectiveRoot) своих страниц не имеют
         }
         $catalogTags[] = sitemapUrlTag($prefix . $section['CODE'] . '/', sitemapDate($ts));

@@ -220,25 +220,79 @@ function catalogSectionIcon(string $name): string
 // синхронизация каталога не деактивировала/не удаляла эти элементы.
 const SERVICE_PRODUCTS_IBLOCK_ID = 58;
 
-// 1С-обмен иногда добавляет технические разделы-обёртки на верхнем уровне
-// (например, "Каталог товаров <GUID>", "Товарный запас"), под которыми лежат
-// настоящие разделы — причём обёрток может быть НЕСКОЛЬКО подряд (у ВАЗ,
-// например, "Товарный запас" → "ВАЗ", и только внутри "ВАЗ" начинаются
-// реальные категории с товарами). Такие обёртки показывать не нужно —
-// каталог должен раскрываться сразу с настоящих категорий. Признак обёртки:
-// на своём уровне она единственная (у настоящего уровня категорий всегда
-// несколько либо ни одной — как у ВАЗ/Иномарки до 1С-правки, где категорий
-// не было вовсе), поэтому спускаемся по цепочке таких единственных разделов,
-// пока не упрёмся в уровень с 0 или 2+ разделами. Возвращаем и финальный
-// "эффективный корень" (его дети — то, что показываем как верхний уровень),
-// и список ID всех пройденных по дороге обёрток — их нужно также скрывать
-// из хлебных крошек на детальных страницах/страницах разделов. Общая для
-// catalog/index.php и header.php (мегаменю в шапке на каждой странице).
+// 1С-обмен добавляет технические обёртки ("Товарный запас", "Каталог
+// товаров <GUID>"), рядом с которыми могут быть "Архив" или параллельные
+// ветки ВАЗ/Иномарки. Поэтому число разделов на уровне не определяет корень:
+// сначала ищем раздел с именем своей ветки из CATALOG_BRANCHES. У масел два
+// таких корня — для ВАЗ и иномарок; их дети образуют общий верхний уровень.
+// rootIds содержит оба корня, skippedIds — корни и все их технических предков
+// для скрытия из каталога, хлебных крошек и sitemap. Старый rootId сохранён
+// для совместимости и равен нулю, если эффективных корней несколько.
 function resolveEffectiveRoot($iblockId) {
     static $cache = [];
+    $iblockId = (int)$iblockId;
     if (array_key_exists($iblockId, $cache)) {
         return $cache[$iblockId];
     }
+
+    $branchSlug = '';
+    foreach (CATALOG_BRANCHES as $slug => $branch) {
+        if ((int)$branch['id'] === $iblockId) {
+            $branchSlug = $slug;
+            break;
+        }
+    }
+
+    $rootIds = [];
+    if ($branchSlug !== '') {
+        $branchName = CATALOG_BRANCHES[$branchSlug]['name'];
+        $norm = static fn($s) => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)$s)));
+        $normalizedBranchName = $norm($branchName);
+        $res = CIBlockSection::GetList(
+            ['DEPTH_LEVEL' => 'ASC', 'SORT' => 'ASC'],
+            ['IBLOCK_ID' => $iblockId, 'ACTIVE' => 'Y', '%NAME' => $branchName],
+            false,
+            ['ID', 'NAME']
+        );
+        while ($row = $res->Fetch()) {
+            $name = $norm($row['NAME']);
+            $matches = $branchSlug === 'maslo'
+                ? mb_strpos($name, $normalizedBranchName) === 0
+                : $name === $normalizedBranchName;
+            if (!$matches) {
+                continue;
+            }
+            $isArchived = false;
+            $chain = CIBlockSection::GetNavChain($iblockId, (int)$row['ID'], ['ID', 'NAME']);
+            while ($ancestor = $chain->Fetch()) {
+                if ($norm($ancestor['NAME']) === 'архив') {
+                    $isArchived = true;
+                    break;
+                }
+            }
+            if (!$isArchived) {
+                $rootIds[] = (int)$row['ID'];
+            }
+        }
+    }
+
+    if ($rootIds) {
+        $rootIds = array_values(array_unique($rootIds));
+        $skippedIds = [];
+        foreach ($rootIds as $rootId) {
+            $chain = CIBlockSection::GetNavChain($iblockId, $rootId, ['ID']);
+            while ($row = $chain->Fetch()) {
+                $skippedIds[(int)$row['ID']] = true;
+            }
+        }
+        return $cache[$iblockId] = [
+            'rootId' => count($rootIds) === 1 ? $rootIds[0] : 0,
+            'rootIds' => $rootIds,
+            'skippedIds' => array_map('intval', array_keys($skippedIds)),
+        ];
+    }
+
+    // Запасной вариант для нестандартного дерева без именованного корня.
     $skippedIds = [];
     $currentParent = 0;
     while (true) {
@@ -253,7 +307,11 @@ function resolveEffectiveRoot($iblockId) {
         $currentParent = $children[0];
         $skippedIds[] = $currentParent;
     }
-    return $cache[$iblockId] = ['rootId' => $currentParent, 'skippedIds' => $skippedIds];
+    return $cache[$iblockId] = [
+        'rootId' => $currentParent,
+        'rootIds' => [$currentParent],
+        'skippedIds' => $skippedIds,
+    ];
 }
 
 // Свойство "Бренд" в iblock 42 (1c_catalog) заведено вручную, без CML2_-кода

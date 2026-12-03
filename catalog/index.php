@@ -77,7 +77,7 @@ $iblockId = CATALOG_BRANCHES[$branch]['id'];
 $branchName = CATALOG_BRANCHES[$branch]['name'];
 $catalogPrefix = '/catalog/' . $branch . '/';
 $effectiveRoot = resolveEffectiveRoot($iblockId);
-$effectiveRootId = $effectiveRoot['rootId'];
+$effectiveRootIds = $effectiveRoot['rootIds'];
 $effectiveRootSkippedIds = $effectiveRoot['skippedIds'];
 
 $segments = array_slice($allSegments, 1);
@@ -86,10 +86,9 @@ $elementCode = null;
 $sectionCode = null;
 $isElement  = false;
 
-// Проверяем последний сегмент на совпадение с кодом товара при ЛЮБОМ
-// количестве сегментов (было только >=2) — у ВАЗ/Иномарки разделов нет
-// вовсе, значит URL товара это ровно один сегмент после ветки
-// (/catalog/vaz/{код}/), и раньше такой URL всегда трактовался как раздел.
+// Проверяем последний сегмент на совпадение с кодом товара при любом
+// количестве сегментов: короткий адрес товара без раздела тоже должен
+// открывать детальную карточку, а не трактоваться как раздел.
 if (count($segments) >= 1) {
     $lastSegment = end($segments);
 
@@ -186,8 +185,10 @@ function renderCategoryTreeNode($section, $sectionsByParent, $activePath, $curre
 }
 
 $sidebarCategoryTreeHtml = '';
-foreach (($sidebarSectionsByParent[$effectiveRootId] ?? []) as $topSection) {
-    $sidebarCategoryTreeHtml .= renderCategoryTreeNode($topSection, $sidebarSectionsByParent, $sidebarActivePath, $sectionId, $catalogPrefix);
+foreach ($effectiveRootIds as $effectiveRootId) {
+    foreach (($sidebarSectionsByParent[$effectiveRootId] ?? []) as $topSection) {
+        $sidebarCategoryTreeHtml .= renderCategoryTreeNode($topSection, $sidebarSectionsByParent, $sidebarActivePath, $sectionId, $catalogPrefix);
+    }
 }
 ?>
 
@@ -544,8 +545,8 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
             <!-- ===== КОРЕНЬ КАТАЛОГА ===== -->
             <?php
             $topSections = CIBlockSection::GetList(
-                ['SORT' => 'ASC'],
-                ['IBLOCK_ID' => $iblockId, 'SECTION_ID' => $effectiveRootId, 'ACTIVE' => 'Y'],
+                ['SORT' => 'ASC', 'NAME' => 'ASC'],
+                ['IBLOCK_ID' => $iblockId, 'SECTION_ID' => $effectiveRootIds, 'ACTIVE' => 'Y'],
                 false,
                 ['ID', 'NAME', 'CODE', 'PICTURE']
             );

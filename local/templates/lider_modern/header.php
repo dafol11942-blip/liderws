@@ -152,14 +152,13 @@ function pickCatalogNavIcon(string $name): string {
         // дерева разделов (см. CATALOG_BRANCHES в local/php_interface/init.php
         // и разбор в catalog/index.php) — поэтому здесь каждая ветка сама
         // становится одним пунктом верхнего меню, а её реальные подразделы
-        // (если есть — как у "Масла", либо нет вовсе — как у ВАЗ/Иномарки)
         // идут в панель под ней.
         $catalogNavSections = [];
         foreach (CATALOG_BRANCHES as $branchSlug => $branchInfo) {
             $branchRoot = resolveEffectiveRoot($branchInfo['id']);
             $subRes = CIBlockSection::GetList(
-                ['SORT' => 'ASC'],
-                ['IBLOCK_ID' => $branchInfo['id'], 'SECTION_ID' => $branchRoot['rootId'], 'ACTIVE' => 'Y'],
+                ['SORT' => 'ASC', 'NAME' => 'ASC'],
+                ['IBLOCK_ID' => $branchInfo['id'], 'SECTION_ID' => $branchRoot['rootIds'], 'ACTIVE' => 'Y'],
                 false,
                 ['ID', 'NAME', 'CODE', 'PICTURE']
             );
