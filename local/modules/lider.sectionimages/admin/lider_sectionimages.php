@@ -211,6 +211,21 @@ if ($isQueueAjax) {
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $_SESSION[$sessionKey . '_FLASH'] = [
+        'errors' => $errors,
+        'successes' => $successes,
+    ];
+    LocalRedirect($actionUrl . (!empty($_SESSION[$sessionKey]) ? '#lsi-results' : ''));
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_SESSION[$sessionKey . '_FLASH'])) {
+    $flash = (array)$_SESSION[$sessionKey . '_FLASH'];
+    $errors = array_merge($errors, (array)($flash['errors'] ?? []));
+    $successes = array_merge($successes, (array)($flash['successes'] ?? []));
+    unset($_SESSION[$sessionKey . '_FLASH']);
+}
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !empty($_SESSION[$sessionKey . '_QUEUE_ERRORS'])) {
     $errors = array_merge($errors, (array)$_SESSION[$sessionKey . '_QUEUE_ERRORS']);
     unset($_SESSION[$sessionKey . '_QUEUE_ERRORS']);
@@ -452,6 +467,9 @@ if ($successes) {
             progress.max = selected.length;
             progress.value = 0;
 
+            var showResults = function () {
+                window.location.assign(searchForm.action.split('#')[0] + '#lsi-results');
+            };
             var stopQueue = function (message) {
                 queueRunning = false;
                 title.textContent = 'Очередь остановлена';
@@ -465,7 +483,7 @@ if ($successes) {
                 reload.className = 'adm-btn';
                 reload.style.marginLeft = '10px';
                 reload.textContent = 'Показать результаты';
-                reload.addEventListener('click', function () { window.location.reload(); });
+                reload.addEventListener('click', showResults);
                 status.appendChild(reload);
             };
 
@@ -474,7 +492,7 @@ if ($successes) {
                     title.textContent = 'Очередь завершена';
                     status.textContent = 'Обработано разделов: ' + completed + '. Загружаем результаты…';
                     progress.value = completed;
-                    window.setTimeout(function () { window.location.reload(); }, 700);
+                    window.setTimeout(showResults, 700);
                     return;
                 }
                 title.textContent = 'Обработано ' + completed + ' из ' + selected.length;
