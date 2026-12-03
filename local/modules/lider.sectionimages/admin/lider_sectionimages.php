@@ -475,9 +475,40 @@ if ($successes) {
             progress.value = 0;
 
             var showResults = function () {
+                title.textContent = 'Загружаем результаты…';
                 var resultsUrl = searchForm.action.split('#')[0];
                 resultsUrl += (resultsUrl.indexOf('?') === -1 ? '?' : '&') + 'results=' + Date.now();
-                window.location.assign(resultsUrl + '#lsi-results');
+                fetch(resultsUrl, {credentials: 'same-origin', cache: 'no-store'})
+                    .then(function (response) {
+                        if (!response.ok) {
+                            throw new Error('Сервер результатов вернул HTTP ' + response.status + '.');
+                        }
+                        return response.text();
+                    })
+                    .then(function (html) {
+                        var parsed = new DOMParser().parseFromString(html, 'text/html');
+                        var newResults = parsed.querySelector('#lsi-results');
+                        if (!newResults) {
+                            throw new Error('Сервер не вернул результаты поиска. Проверьте сообщения об ошибках в ответе страницы.');
+                        }
+                        var currentResults = document.getElementById('lsi-results');
+                        if (currentResults) {
+                            currentResults.replaceWith(newResults);
+                        } else {
+                            searchForm.closest('.lsi-panel').insertAdjacentElement('beforebegin', newResults);
+                        }
+                        queueRunning = false;
+                        submit.disabled = false;
+                        first.disabled = false;
+                        none.disabled = false;
+                        checkboxes.forEach(function (checkbox) { checkbox.disabled = false; });
+                        queue.style.display = 'none';
+                        initializePreviewImages(newResults);
+                        newResults.scrollIntoView({behavior: 'smooth', block: 'start'});
+                    })
+                    .catch(function (error) {
+                        stopQueue(error.message || 'Не удалось загрузить результаты.');
+                    });
             };
             var stopQueue = function (message) {
                 queueRunning = false;
@@ -672,21 +703,24 @@ if ($successes) {
         loadNextPreviews();
     };
 
-    if ('IntersectionObserver' in window) {
-        var observer = new IntersectionObserver(function (entries) {
-            entries.forEach(function (entry) {
-                if (entry.isIntersecting) {
-                    observer.unobserve(entry.target);
-                    queuePreview(entry.target);
-                }
+    var initializePreviewImages = function (root) {
+        if ('IntersectionObserver' in window) {
+            var observer = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (entry.isIntersecting) {
+                        observer.unobserve(entry.target);
+                        queuePreview(entry.target);
+                    }
+                });
+            }, {rootMargin: '400px 0px'});
+            root.querySelectorAll('.lsi-candidate img[data-preview-src]').forEach(function (image) {
+                observer.observe(image);
             });
-        }, {rootMargin: '400px 0px'});
-        document.querySelectorAll('.lsi-candidate img[data-preview-src]').forEach(function (image) {
-            observer.observe(image);
-        });
-    } else {
-        document.querySelectorAll('.lsi-candidate img[data-preview-src]').forEach(queuePreview);
-    }
+        } else {
+            root.querySelectorAll('.lsi-candidate img[data-preview-src]').forEach(queuePreview);
+        }
+    };
+    initializePreviewImages(document);
 })();
 </script>
 
