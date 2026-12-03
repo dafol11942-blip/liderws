@@ -108,7 +108,7 @@ class CandidateSelector
         return $query . ' для автомобиля изолировано белый фон без логотипа без надписей';
     }
 
-    public function select(array $response, string $sectionName, int $limit = 5): array
+    public function select(array $response, string $sectionName, int $limit = 5, bool $allowBrands = false): array
     {
         $normalizedSectionName = preg_replace(
             '/(?<![\p{L}\p{N}_])(?:ваз|lada|иномарки)(?![\p{L}\p{N}_])/iu',
@@ -133,7 +133,7 @@ class CandidateSelector
             $source = trim((string)($result['source'] ?? ''));
             $originalUrl = trim((string)($result['properties']['url'] ?? ''));
             $metadata = implode(' ', [$title, $pageUrl, $source, $originalUrl]);
-            if (preg_match(self::BRAND_PATTERN, $metadata)) {
+            if (!$allowBrands && preg_match(self::BRAND_PATTERN, $metadata)) {
                 continue;
             }
             if ($excludedPattern !== '' && preg_match($excludedPattern, $metadata)) {

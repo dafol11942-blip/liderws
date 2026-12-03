@@ -32,9 +32,10 @@ class SectionImageService
             ? mb_substr(trim($customQuery), 0, 300)
             : $this->selector->buildQuery($section['NAME'], (string)($section['PATH'] ?? ''));
         $response = $this->client->search($query, 30);
-        $candidates = $this->selector->select($response, $section['NAME']);
+        $allowBrands = mb_stripos((string)($section['PATH'] ?? ''), 'масл') !== false;
+        $candidates = $this->selector->select($response, $section['NAME'], 5, $allowBrands);
         if (!$candidates) {
-            throw new RuntimeException('Не найдено подходящих нейтральных изображений.');
+            throw new RuntimeException('Не найдено подходящих изображений.');
         }
 
         return [
