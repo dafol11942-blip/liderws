@@ -27,6 +27,22 @@ foreach ($arResult['ITEMS'] as $key => $item) {
     }
 }
 
+// В листинге с INCLUDE_SUBSECTIONS поле раздела может отсутствовать, а текущий
+// раздел страницы не обязан быть разделом товара. Берём фактическую привязку,
+// как это делает детальная карточка, чтобы унаследовать картинку подраздела.
+$sectionIdByElementId = [];
+$rsElements = CIBlockElement::GetList([], ['ID' => $ids], false, false, ['ID', 'IBLOCK_SECTION_ID']);
+while ($element = $rsElements->Fetch()) {
+    $sectionIdByElementId[(int)$element['ID']] = (int)$element['IBLOCK_SECTION_ID'];
+}
+foreach ($arResult['ITEMS'] as $key => $item) {
+    if (!empty($item['DETAIL_PICTURE']['SRC']) || !empty($item['PREVIEW_PICTURE']['SRC'])) {
+        continue;
+    }
+    $sectionId = $sectionIdByElementId[(int)$item['ID']] ?? 0;
+    $arResult['ITEMS'][$key]['SECTION_PICTURE_SRC'] = catalogSectionPicture($sectionId);
+}
+
 // Артикул/бренд в $item['PROPERTIES'] бывают пустыми: у части товаров
 // (в т.ч. аналогов в поиске по своему складу) CML2_ARTICLE/CML2_MANUFACTURER
 // не заполнены, а данные лежат в свойствах "Артикул"/"Бренд", заведённых

@@ -466,7 +466,7 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
                 $imgTag = '';
                 if (!empty($sub['PICTURE'])) {
                     $imgPath = CFile::GetPath($sub['PICTURE']);
-                    $imgTag = '<img src="' . $imgPath . '" alt="' . htmlspecialchars($sub['NAME']) . '" style="max-height:60px;">';
+                    $imgTag = '<img src="' . $imgPath . '" alt="' . htmlspecialchars($sub['NAME']) . '">';
                 }
                 $subSectionsHtml .= '
                 <a href="' . $subUrl . '" class="category-card">
@@ -555,7 +555,7 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
                 $imgTag = '';
                 if (!empty($top['PICTURE'])) {
                     $imgPath = CFile::GetPath($top['PICTURE']);
-                    $imgTag = '<img src="' . $imgPath . '" alt="' . htmlspecialchars($top['NAME']) . '" style="max-height:60px;">';
+                    $imgTag = '<img src="' . $imgPath . '" alt="' . htmlspecialchars($top['NAME']) . '">';
                 }
                 $topHtml .= '
                 <a href="' . $topUrl . '" class="category-card">

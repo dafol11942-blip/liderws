@@ -19,8 +19,8 @@ $favCatalogIds = $USER->IsAuthorized()
         // старого импорта в низком разрешении, а DETAIL_PICTURE позже
         // перезалит нормальным фото (см. import_images.php) — так же
         // выбирается картинка и на детальной (catalog.element).
-        // Нет своего фото — картинка раздела (catalogSectionPicture() в
-        // init.php), её не увеличиваем: клик ведёт в карточку товара.
+        // Нет своего фото — картинка фактического раздела товара, выбранная
+        // в result_modifier.php; её не увеличиваем: клик ведёт в карточку.
         $ownImg = '';
         if (!empty($item['DETAIL_PICTURE']['SRC'])) {
             $ownImg = $item['DETAIL_PICTURE']['SRC'];
@@ -28,7 +28,7 @@ $favCatalogIds = $USER->IsAuthorized()
             $ownImg = $item['PREVIEW_PICTURE']['SRC'];
         }
         $img = $ownImg
-            ?: catalogSectionPicture((int)($item['IBLOCK_SECTION_ID'] ?: ($arResult['ID'] ?? 0)))
+            ?: ($item['SECTION_PICTURE_SRC'] ?? '')
             ?: SITE_TEMPLATE_PATH . '/assets/images/no-photo.png';
 
         $price = $item['ITEM_PRICES'][0]['PRICE'] ?? 0;
