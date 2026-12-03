@@ -30,7 +30,7 @@ class SectionImageService
     {
         $query = trim($customQuery) !== ''
             ? mb_substr(trim($customQuery), 0, 300)
-            : $this->selector->buildQuery($section['NAME']);
+            : $this->selector->buildQuery($section['NAME'], (string)($section['PATH'] ?? ''));
         $response = $this->client->search($query, 30);
         $candidates = $this->selector->select($response, $section['NAME']);
         if (!$candidates) {

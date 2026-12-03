@@ -37,9 +37,9 @@ $apiKey = $hasEnvironmentKey
 if (!isset($_SESSION[$sessionKey]) || !is_array($_SESSION[$sessionKey])) {
     $_SESSION[$sessionKey] = [];
 }
-if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 5) {
+if (($_SESSION[$sessionKey . '_VERSION'] ?? 0) !== 6) {
     $_SESSION[$sessionKey] = [];
-    $_SESSION[$sessionKey . '_VERSION'] = 5;
+    $_SESSION[$sessionKey . '_VERSION'] = 6;
 }
 
 if (($_GET['action'] ?? '') === 'preview') {
@@ -394,7 +394,7 @@ if ($successes) {
                 </thead>
                 <tbody>
                 <?php foreach ($sections as $sectionId => $section): ?>
-                    <?php $defaultQuery = (new CandidateSelector())->buildQuery($section['NAME']); ?>
+                    <?php $defaultQuery = (new CandidateSelector())->buildQuery($section['NAME'], $section['PATH']); ?>
                     <tr>
                         <td><input class="lsi-section-checkbox" type="checkbox" name="section_ids[]" value="<?= (int)$sectionId ?>"></td>
                         <td>

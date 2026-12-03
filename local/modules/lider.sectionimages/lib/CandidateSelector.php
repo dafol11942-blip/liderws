@@ -22,9 +22,10 @@ class CandidateSelector
         'клапан' => 'автомобильный клапан двигателя',
         'клапана' => 'автомобильный клапан двигателя',
         'принадлежности' => 'набор автомобильных аксессуаров и принадлежностей',
+        'пылесос' => 'автомобильный пылесос 12V от прикуривателя',
     ];
 
-    public function buildQuery(string $sectionName): string
+    public function buildQuery(string $sectionName, string $sectionPath = ''): string
     {
         $name = preg_replace(
             '/(?<![\p{L}\p{N}_])(?:ваз|lada|иномарки)(?![\p{L}\p{N}_])/iu',
@@ -36,9 +37,16 @@ class CandidateSelector
             $name = trim($sectionName);
         }
         $normalizedName = mb_strtolower(str_replace('ё', 'е', $name));
-        $query = self::QUERY_MAP[$normalizedName] ?? 'автозапчасть ' . $name;
+        $normalizedPath = mb_strtolower(str_replace('ё', 'е', $sectionPath));
+        if (isset(self::QUERY_MAP[$normalizedName])) {
+            $query = self::QUERY_MAP[$normalizedName];
+        } elseif (mb_strpos($normalizedPath, 'аксессуар') !== false) {
+            $query = $name . ' автомобильный аксессуар';
+        } else {
+            $query = 'автозапчасть ' . $name;
+        }
 
-        return $query . ' изолировано белый фон без логотипа без надписей';
+        return $query . ' для автомобиля изолировано белый фон без логотипа без надписей';
     }
 
     public function select(array $response, string $sectionName, int $limit = 5): array
