@@ -24,6 +24,41 @@ class CandidateSelector
         'принадлежности' => 'набор автомобильных аксессуаров и принадлежностей',
         'пылесос' => 'автомобильный пылесос 12V от прикуривателя',
         'рампа' => 'топливная рампа двигателя с форсунками',
+        'ключи' => 'набор гаечных ключей слесарный инструмент',
+        'ключ квадратный' => 'квадратный гаечный ключ слесарный инструмент',
+        'тройник' => 'тройник для автомобильных трубок',
+        'ручка' => 'ручка двери автомобиля',
+        'консоль' => 'консоль кузова автомобиля',
+        'краб' => 'краб опоры амортизаторной стойки',
+        'опора стойки' => 'опора амортизаторной стойки',
+        'тяга реактивная' => 'реактивная тяга подвески автомобиля',
+        'датчики' => 'датчик кислорода лямбда зонд и датчик температуры автомобиля',
+        'трубки' => 'автомобильные тормозные трубки',
+        'фары' => 'автомобильная фара в сборе',
+        'фары, огни, фонари,стекла' => 'автомобильная фара в сборе',
+    ];
+
+    private const PATH_QUERY_MAP = [
+        'инструмент' => 'слесарный инструмент',
+        'кузов' => 'кузовная деталь',
+        'подвеска' => 'деталь подвески',
+        'электрика' => 'деталь электрооборудования',
+        'крепеж' => 'автомобильный крепеж',
+        'метизы' => 'автомобильный крепеж',
+        'двигатель' => 'деталь двигателя',
+        'тормоз' => 'деталь тормозной системы',
+        'трансмисс' => 'деталь трансмиссии',
+    ];
+
+    private const EXCLUDED_METADATA_MAP = [
+        'ключи' => '/(?:пульт|брелок|замок|зажигания|ключи\s+от\s+(?:машины|автомобиля))/iu',
+        'ключ квадратный' => '/(?:пульт|брелок|замок|зажигания|ключи\s+от\s+(?:машины|автомобиля))/iu',
+        'тройник' => '/(?:электрическ|сетев|розетк|legrand)/iu',
+        'ручка' => '/(?:шариков|перьев|bento)/iu',
+        'опора стойки' => '/(?:домкрат|страховочн|подставка)/iu',
+        'датчики' => '/(?:манометр|динамометр|датчик\s+давления|приборн)/iu',
+        'фары' => '/(?:стекло|пластик)/iu',
+        'фары, огни, фонари,стекла' => '/(?:стекло|пластик)/iu',
     ];
 
     public function buildQuery(string $sectionName, string $sectionPath = ''): string
@@ -45,6 +80,12 @@ class CandidateSelector
             $query = $name . ' автомобильный аксессуар';
         } else {
             $query = 'автозапчасть ' . $name;
+            foreach (self::PATH_QUERY_MAP as $needle => $context) {
+                if (mb_strpos($normalizedPath, $needle) !== false) {
+                    $query = $context . ' ' . $name;
+                    break;
+                }
+            }
         }
 
         return $query . ' для автомобиля изолировано белый фон без логотипа без надписей';
@@ -52,6 +93,17 @@ class CandidateSelector
 
     public function select(array $response, string $sectionName, int $limit = 5): array
     {
+        $normalizedSectionName = preg_replace(
+            '/(?<![\p{L}\p{N}_])(?:ваз|lada|иномарки)(?![\p{L}\p{N}_])/iu',
+            ' ',
+            $sectionName
+        );
+        $normalizedSectionName = mb_strtolower(str_replace(
+            'ё',
+            'е',
+            trim((string)preg_replace('/\s+/u', ' ', (string)$normalizedSectionName))
+        ));
+        $excludedPattern = self::EXCLUDED_METADATA_MAP[$normalizedSectionName] ?? '';
         $selected = [];
         foreach (($response['results'] ?? []) as $position => $result) {
             $imageUrl = trim((string)($result['thumbnail']['src'] ?? ''));
@@ -65,6 +117,9 @@ class CandidateSelector
             $originalUrl = trim((string)($result['properties']['url'] ?? ''));
             $metadata = implode(' ', [$title, $pageUrl, $source, $originalUrl]);
             if (preg_match(self::BRAND_PATTERN, $metadata)) {
+                continue;
+            }
+            if ($excludedPattern !== '' && preg_match($excludedPattern, $metadata)) {
                 continue;
             }
             if (preg_match('/(?:логотип|logo|упаковк|пакет|бопп|коллаж|икон|символы|vector|векторн|стоковое\s+фото|черт[её]ж|схема\s+(?:двигателя|устройства))/iu', $title)) {
