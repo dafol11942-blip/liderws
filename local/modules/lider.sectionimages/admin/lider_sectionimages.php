@@ -314,14 +314,14 @@ if ($successes) {
 </div>
 
 <?php if ($foundSections): ?>
-<div class="lsi-panel" id="lsi-results">
+<div class="lsi-panel" id="lsi-results" data-queue-url="/local/modules/lider.sectionimages/admin/queue.php?lang=<?= LANGUAGE_ID ?>">
     <h2>Результаты подбора</h2>
     <form method="post" action="<?= $h($actionUrl) ?>#lsi-results">
         <?= bitrix_sessid_post() ?>
         <input type="hidden" name="action" value="apply">
         <div class="lsi-section-grid">
             <?php foreach ($foundSections as $sectionId => $found): ?>
-                <div class="lsi-section-card">
+                <div class="lsi-section-card" data-section-id="<?= (int)$sectionId ?>">
                     <div class="lsi-section-card__head">
                         <input type="checkbox" name="apply_sections[]" value="<?= (int)$sectionId ?>" id="lsi-apply-<?= (int)$sectionId ?>" checked>
                         <div>
@@ -347,6 +347,10 @@ if ($successes) {
                                 </span>
                             </label>
                         <?php endforeach; ?>
+                    </div>
+                    <div class="lsi-toolbar">
+                        <button class="adm-btn lsi-dismiss" type="button" data-section-id="<?= (int)$sectionId ?>">Ни один вариант не подходит</button>
+                        <span class="lsi-dismiss-status lsi-muted" aria-live="polite"></span>
                     </div>
                 </div>
             <?php endforeach; ?>
@@ -721,6 +725,51 @@ if ($successes) {
         }
     };
     initializePreviewImages(document);
+
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest('.lsi-dismiss');
+        if (!button) {
+            return;
+        }
+        event.preventDefault();
+        var card = button.closest('.lsi-section-card');
+        var results = document.getElementById('lsi-results');
+        var status = card.querySelector('.lsi-dismiss-status');
+        var sessid = results.querySelector('input[name="sessid"]').value;
+        var body = new URLSearchParams();
+        body.append('action', 'dismiss');
+        body.append('section_id', button.dataset.sectionId);
+        body.append('sessid', sessid);
+        button.disabled = true;
+        status.textContent = 'Удаляем из результатов…';
+
+        fetch(results.dataset.queueUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'},
+            body: body.toString()
+        }).then(function (response) {
+            return response.text().then(function (text) {
+                var data;
+                try {
+                    data = JSON.parse(text);
+                } catch (e) {
+                    throw new Error('Некорректный ответ сервера.');
+                }
+                if (!response.ok || !data.success) {
+                    throw new Error(data.errors ? data.errors.join(' ') : 'Раздел не удалён.');
+                }
+            });
+        }).then(function () {
+            card.remove();
+            if (!results.querySelector('.lsi-section-card')) {
+                results.remove();
+            }
+        }).catch(function (error) {
+            button.disabled = false;
+            status.textContent = error.message || 'Ошибка. Повторите попытку.';
+        });
+    });
 })();
 </script>
 

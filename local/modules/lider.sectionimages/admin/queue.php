@@ -39,6 +39,16 @@ Loader::includeModule('iblock');
 
 $moduleId = 'lider.sectionimages';
 $sessionKey = 'LIDER_SECTION_IMAGES_CANDIDATES';
+
+if (($_POST['action'] ?? '') === 'dismiss') {
+    $sectionId = (int)($_POST['section_id'] ?? 0);
+    if ($sectionId <= 0) {
+        $respond(['success' => false, 'errors' => ['Не указан раздел.']], 422);
+    }
+    unset($_SESSION[$sessionKey][$sectionId]);
+    $respond(['success' => true]);
+}
+
 $selectedIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['section_ids'] ?? [])))));
 $environmentKey = getenv('BRAVE_SEARCH_API_KEY');
 $apiKey = is_string($environmentKey) && trim($environmentKey) !== ''
