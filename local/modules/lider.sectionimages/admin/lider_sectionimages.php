@@ -533,6 +533,10 @@ if ($successes) {
                 }).then(function (data) {
                     completed += batches[index].length;
                     progress.value = completed;
+                    if (data.fatal) {
+                        stopQueue((data.errors || []).join(' '));
+                        return;
+                    }
                     queueErrors = queueErrors.concat(data.errors || []);
                     runBatch(index + 1);
                 }).catch(function (error) {

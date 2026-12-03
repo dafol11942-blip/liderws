@@ -55,6 +55,12 @@ class BraveImageClient
         if ($httpCode === 401 || $httpCode === 403) {
             throw new RuntimeException('Brave Search отклонил API-ключ (HTTP ' . $httpCode . ').');
         }
+        if ($httpCode === 402) {
+            throw new RuntimeException(
+                'Требуется оплата или продление тарифа Brave Search (HTTP 402). Проверьте баланс и подписку в кабинете Brave.',
+                402
+            );
+        }
         if ($httpCode === 429) {
             throw new RuntimeException('Превышен лимит запросов Brave Search. Повторите попытку позже.');
         }

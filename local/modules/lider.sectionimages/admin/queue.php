@@ -74,6 +74,7 @@ if ($apiKey === '') {
 
 $errors = [];
 $successes = [];
+$fatal = false;
 $sectionsRepository = new SectionRepository();
 $emptySections = $sectionsRepository->getEmptySections();
 @set_time_limit(120);
@@ -102,6 +103,10 @@ try {
             $successes[] = 'Для раздела «' . $emptySections[$sectionId]['NAME'] . '» подобраны изображения.';
         } catch (Throwable $e) {
             $errors[] = 'Раздел «' . $emptySections[$sectionId]['NAME'] . '»: ' . $e->getMessage();
+            if ((int)$e->getCode() === 402) {
+                $fatal = true;
+                break;
+            }
         }
         $completedRequests++;
     }
@@ -116,6 +121,7 @@ $_SESSION[$sessionKey . '_QUEUE_ERRORS'] = array_merge(
 
 $respond([
     'success' => true,
+    'fatal' => $fatal,
     'succeeded' => count($successes),
     'errors' => $errors,
 ]);
