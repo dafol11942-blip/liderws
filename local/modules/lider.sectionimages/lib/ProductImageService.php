@@ -37,15 +37,27 @@ class ProductImageService
             : $this->selector->buildQuery($product);
         $response = $this->client->search($query, 30);
         $candidates = $this->selector->select($response, $product, 5);
+        $searchType = 'article';
+        if (!$candidates && $this->selector->hasSearchableArticle($product)) {
+            $nameQuery = $this->selector->buildNameQuery($product);
+            if ($nameQuery !== $query) {
+                usleep(1100000);
+                $query = $nameQuery;
+                $response = $this->client->search($query, 30);
+            }
+            $candidates = $this->selector->select($response, $product, 5, false);
+            $searchType = 'name';
+        }
         if (!$candidates) {
             throw new RuntimeException(
-                'Не найдено изображений с артикулом товара в метаданных. Уточните запрос или проверьте артикул.'
+                'Не найдено подходящих изображений по артикулу и наименованию товара. Уточните поисковый запрос.'
             );
         }
 
         return [
             'product' => $product,
             'query' => $query,
+            'search_type' => $searchType,
             'candidates' => $candidates,
         ];
     }

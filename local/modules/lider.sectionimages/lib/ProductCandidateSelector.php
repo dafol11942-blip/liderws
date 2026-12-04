@@ -28,7 +28,19 @@ class ProductCandidateSelector
         return mb_substr($query . ' фото товара', 0, 300);
     }
 
-    public function select(array $response, array $product, int $limit = 5): array
+    public function buildNameQuery(array $product): string
+    {
+        $product['ARTICLE'] = '';
+
+        return $this->buildQuery($product);
+    }
+
+    public function hasSearchableArticle(array $product): bool
+    {
+        return $this->normalize($this->removePlaceholder((string)($product['ARTICLE'] ?? ''))) !== '';
+    }
+
+    public function select(array $response, array $product, int $limit = 5, bool $filterByArticle = true): array
     {
         $article = $this->normalize($this->removePlaceholder((string)($product['ARTICLE'] ?? '')));
         $brand = $this->normalize((string)($product['BRAND'] ?? ''));
@@ -44,7 +56,7 @@ class ProductCandidateSelector
             $source = trim((string)($result['source'] ?? ''));
             $originalUrl = trim((string)($result['properties']['url'] ?? ''));
             $metadata = $this->normalize(implode(' ', [$title, $pageUrl, $source, $originalUrl]));
-            if ($article !== '' && !str_contains($metadata, $article)) {
+            if ($filterByArticle && $article !== '' && !str_contains($metadata, $article)) {
                 continue;
             }
             if (preg_match('/(?:коллаж|икон|vector|векторн|черт[её]ж|схема\s+(?:двигателя|устройства))/iu', $title)) {

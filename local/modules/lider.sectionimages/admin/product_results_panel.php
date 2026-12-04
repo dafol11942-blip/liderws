@@ -21,7 +21,12 @@ if (!$foundProducts && empty($showEmptyResults)) {
                             </div>
                         </div>
                     </div>
-                    <div class="lpi-query">Запрос: <?= $h($found['query']) ?></div>
+                    <div class="lpi-query">
+                        <?php if (($found['search_type'] ?? 'article') === 'name'): ?>
+                            <strong>Подобрано по наименованию, совпадение артикула не найдено. Проверьте соответствие товара.</strong><br>
+                        <?php endif; ?>
+                        Запрос: <?= $h($found['query']) ?>
+                    </div>
                     <div class="lpi-candidates">
                         <?php foreach ($found['candidates'] as $index => $candidate): ?>
                             <?php $previewUrl = $actionUrl . '&action=preview&product_id=' . (int)$productId . '&candidate_id=' . rawurlencode($candidate['id']); ?>
