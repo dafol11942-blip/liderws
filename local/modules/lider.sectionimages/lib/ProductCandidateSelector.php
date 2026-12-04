@@ -4,11 +4,18 @@ namespace Lider\SectionImages;
 
 class ProductCandidateSelector
 {
+    private function removePlaceholder(string $value): string
+    {
+        $value = (string)preg_replace('/[\s\-–—_.\/]*[xх]{3,}[\s\-–—_.\/]*/iu', ' ', trim($value));
+
+        return trim((string)preg_replace('/\s+/u', ' ', $value));
+    }
+
     public function buildQuery(array $product): string
     {
-        $name = trim((string)($product['NAME'] ?? ''));
+        $name = $this->removePlaceholder((string)($product['NAME'] ?? ''));
         $brand = trim((string)($product['BRAND'] ?? ''));
-        $article = trim((string)($product['ARTICLE'] ?? ''));
+        $article = $this->removePlaceholder((string)($product['ARTICLE'] ?? ''));
         $parts = [$name];
         if ($brand !== '' && mb_stripos($name, $brand) === false) {
             $parts[] = $brand;
@@ -23,7 +30,7 @@ class ProductCandidateSelector
 
     public function select(array $response, array $product, int $limit = 5): array
     {
-        $article = $this->normalize((string)($product['ARTICLE'] ?? ''));
+        $article = $this->normalize($this->removePlaceholder((string)($product['ARTICLE'] ?? '')));
         $brand = $this->normalize((string)($product['BRAND'] ?? ''));
         $selected = [];
         foreach (($response['results'] ?? []) as $position => $result) {
