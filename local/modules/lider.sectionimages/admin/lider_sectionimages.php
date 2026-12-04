@@ -17,6 +17,11 @@ Loc::loadMessages(__FILE__);
 Loader::includeModule('lider.sectionimages');
 Loader::includeModule('iblock');
 
+if (($_GET['entity'] ?? '') === 'products') {
+    require __DIR__ . '/lider_productimages.php';
+    return;
+}
+
 global $APPLICATION, $USER;
 if (!$USER->IsAdmin()) {
     $APPLICATION->AuthForm('Доступ только для администраторов.');

@@ -12,8 +12,8 @@ class lider_sectionimages extends CModule
         $this->MODULE_ID = 'lider.sectionimages';
         $this->MODULE_VERSION = $arModuleVersion['VERSION'];
         $this->MODULE_VERSION_DATE = $arModuleVersion['VERSION_DATE'];
-        $this->MODULE_NAME = 'Изображения разделов каталога';
-        $this->MODULE_DESCRIPTION = 'Поиск универсальных изображений разделов через Brave Image Search с предпросмотром и сохранением в инфоблоки.';
+        $this->MODULE_NAME = 'Изображения разделов и товаров каталога';
+        $this->MODULE_DESCRIPTION = 'Поиск изображений разделов и товаров через Brave Image Search с предпросмотром и сохранением в инфоблоки.';
         $this->PARTNER_NAME = 'ЛИДЕР';
         $this->PARTNER_URI = 'https://liderws.ru';
     }
@@ -45,9 +45,11 @@ class lider_sectionimages extends CModule
 
     public function UnInstallFiles()
     {
-        $file = $_SERVER['DOCUMENT_ROOT'] . '/bitrix/admin/lider_sectionimages.php';
-        if (is_file($file)) {
-            unlink($file);
+        foreach (['lider_sectionimages.php', 'lider_productimages.php'] as $fileName) {
+            $file = $_SERVER['DOCUMENT_ROOT'] . '/bitrix/admin/' . $fileName;
+            if (is_file($file)) {
+                unlink($file);
+            }
         }
 
         return true;

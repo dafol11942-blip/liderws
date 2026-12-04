@@ -9,12 +9,16 @@ class CandidateStore
     private string $directory;
     private string $path;
 
-    public function __construct(int $userId)
+    public function __construct(int $userId, string $scope = 'sections')
     {
         if ($userId <= 0) {
             throw new RuntimeException('Не удалось определить администратора для хранения результатов.');
         }
-        $this->directory = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . '/upload/lider.sectionimages/candidates';
+        if (!in_array($scope, ['sections', 'products'], true)) {
+            throw new RuntimeException('Неизвестный тип результатов поиска.');
+        }
+        $directory = $scope === 'products' ? 'product-candidates' : 'candidates';
+        $this->directory = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . '/upload/lider.sectionimages/' . $directory;
         $this->path = $this->directory . '/' . $userId . '.json';
     }
 

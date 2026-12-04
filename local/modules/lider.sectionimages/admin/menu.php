@@ -20,5 +20,11 @@ return [
             'url' => 'lider_sectionimages.php?lang=' . LANGUAGE_ID,
             'more_url' => ['lider_sectionimages.php'],
         ],
+        [
+            'text' => Loc::getMessage('LIDER_SECTIONIMAGES_MENU_PRODUCTS'),
+            'title' => Loc::getMessage('LIDER_SECTIONIMAGES_MENU_PRODUCTS'),
+            'url' => 'lider_sectionimages.php?entity=products&lang=' . LANGUAGE_ID,
+            'more_url' => ['lider_sectionimages.php', 'lider_productimages.php'],
+        ],
     ],
 ];
