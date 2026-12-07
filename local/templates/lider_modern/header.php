@@ -215,7 +215,7 @@ function pickCatalogNavIcon(string $name): string {
             
             <div class="header__search">
                 <form class="search-form" action="/search/">
-                    <input type="text" name="q" placeholder="Поиск по VIN, названию или артикулу...">
+                    <input type="text" name="q" placeholder="Поиск по VIN, названию или артикулу..." autocomplete="off" aria-label="Поиск по сайту">
                     <button type="submit"><svg class="icon"><use href="#icon-search"></use></svg></button>
                 </form>
             </div>

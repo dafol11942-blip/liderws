@@ -29,7 +29,7 @@ $favCatalogIds = $USER->IsAuthorized()
         }
         $img = $ownImg
             ?: ($item['SECTION_PICTURE_SRC'] ?? '')
-            ?: SITE_TEMPLATE_PATH . '/assets/images/no-photo.png';
+            ?: SITE_TEMPLATE_PATH . '/assets/images/no-photo.svg';
 
         $price = $item['ITEM_PRICES'][0]['PRICE'] ?? 0;
         $oldPrice = $item['ITEM_PRICES'][0]['BASE_PRICE'] ?? 0;

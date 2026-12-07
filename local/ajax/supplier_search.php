@@ -1,60 +1,66 @@
 <?php
 require_once($_SERVER['DOCUMENT_ROOT'] . '/bitrix/modules/main/include/prolog_before.php');
 
-// Сразу закрываем сессию, чтобы не блокировать параллельные AJAX-запросы
 if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
 
-$query = trim($_GET['q'] ?? '');
-
+$query = trim((string)($_GET['q'] ?? ''));
+$query = mb_substr($query, 0, 120);
 if (mb_strlen($query) < 2) {
     echo json_encode([
         'success' => false,
-        'message' => 'Слишком короткий запрос. Минимум 2 символа.',
-    ]);
-    die();
+        'message' => 'Введите не менее двух символов.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
-// Кеширование — файловый кеш, без блокировок
-$cacheKey = 'livesearch_' . md5(mb_strtolower($query));
+CModule::IncludeModule('iblock');
+CModule::IncludeModule('catalog');
+
+$cacheKey = 'livesearch_v2_' . md5(mb_strtolower($query));
 $cache = new \Lider\Search\SearchCacheManager('/search/livesearch', 120);
-$cached = $cache->get($cacheKey);
+$payload = $cache->get($cacheKey);
 
-if ($cached !== null) {
-    echo json_encode([
-        'success' => true,
-        'query'   => $query,
-        'total'   => count($cached),
-        'items'   => $cached,
-        'cached'  => true,
-    ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-    die();
+if ($payload === null) {
+    try {
+        $result = (new \Lider\Search\LocalCatalogSearch())->search($query, 1, 8);
+        $items = [];
+        foreach ($result['items'] as $item) {
+            $image = $item['DETAIL_PICTURE']['SRC']
+                ?? $item['PREVIEW_PICTURE']['SRC']
+                ?? $item['SECTION_PICTURE_SRC']
+                ?? '/local/templates/lider_modern/assets/images/no-photo.svg';
+            $items[] = [
+                'name' => $item['NAME'],
+                'article' => (string)($item['PROPERTIES']['CML2_ARTICLE']['VALUE'] ?? ''),
+                'brand' => (string)($item['PROPERTIES']['CML2_MANUFACTURER']['VALUE'] ?? ''),
+                'price' => (float)($item['ITEM_PRICES'][0]['PRICE'] ?? 0),
+                'quantity' => (int)$item['QUANTITY'],
+                'image_url' => $image,
+                'detail_url' => $item['DETAIL_PAGE_URL'],
+                'local_id' => (int)$item['ID'],
+            ];
+        }
+        $payload = ['total' => $result['total'], 'items' => $items];
+        $cache->set($cacheKey, $payload, 120);
+    } catch (\Throwable $e) {
+        error_log('[live-search] ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Не удалось выполнить поиск. Попробуйте ещё раз.',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 }
 
-try {
-    $searchService = getSearchService();
-    $results = $searchService->search($query, true, true);
-
-    $items = array_map(fn($item) => $item->toArray(), $results);
-
-    // Кешируем на 2 минуты
-    $cache->set($cacheKey, $items, 120);
-
-    echo json_encode([
-        'success' => true,
-        'query'   => $query,
-        'total'   => count($items),
-        'items'   => $items,
-    ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-
-} catch (\Throwable $e) {
-    echo json_encode([
-        'success' => false,
-        'message' => 'Ошибка поиска: ' . $e->getMessage(),
-    ]);
-}
-
-require_once($_SERVER['DOCUMENT_ROOT'] . '/bitrix/modules/main/include/epilog_after.php');
+echo json_encode([
+    'success' => true,
+    'query' => $query,
+    'total' => (int)$payload['total'],
+    'items' => $payload['items'],
+], JSON_UNESCAPED_UNICODE);

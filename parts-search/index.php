@@ -237,24 +237,10 @@ if (empty($analogGroups)) { echo '<div class="result-block result-block--analog"
 .sl-delivery-time{font-size:12px;color:#6b7280;white-space:nowrap;}.sl-deadline{display:block;font-size:10px;color:#ef4444;white-space:nowrap;margin-top:1px;}
 </style>
 <script>
-document.addEventListener('DOMContentLoaded',function(){
-var sf=document.querySelector('.search-form');var si=sf?sf.querySelector('input[name="q"]'):null;var lr=document.getElementById('live-search-results');
-if(!si)return;if(!lr){lr=document.createElement('div');lr.id='live-search-results';lr.className='live-search-dropdown';sf.appendChild(lr);}
-var dt;si.addEventListener('input',function(){clearTimeout(dt);var q=this.value.trim();if(q.length<2){lr.innerHTML='';lr.style.display='none';return;}
-dt=setTimeout(function(){lr.innerHTML='<div class="live-search-loading">Поиск...</div>';lr.style.display='block';
-fetch('/local/ajax/supplier_search.php?q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(data){
-if(!data.success||!data.items||data.items.length===0){lr.innerHTML='<div class="live-search-empty">Ничего не найдено</div>';return;}
-var h='';data.items.slice(0,8).forEach(function(item){h+='<a href="/parts-search/?q='+encodeURIComponent(data.query)+'" class="live-search-item"><span class="ls-name">'+escapeHtml(item.name)+'</span><span class="ls-article">'+escapeHtml(item.article)+'</span><span class="ls-price">'+numberFormat(item.price)+' ₽</span></a>';});
-if(data.total>8)h+='<a href="/parts-search/?q='+encodeURIComponent(data.query)+'" class="live-search-all">Все результаты ('+data.total+') →</a>';lr.innerHTML=h;}).catch(function(){lr.innerHTML='<div class="live-search-error">Ошибка</div>';});},350);});
-document.addEventListener('click',function(e){if(!sf.contains(e.target))lr.style.display='none';});si.addEventListener('focus',function(){if(lr.innerHTML.trim())lr.style.display='block';});
-});
-
 function toggleWarehouses(row){var g=row.closest('.supplier-list__group');var w=g.querySelector('.sl-warehouses');if(row.classList.contains('open')){row.classList.remove('open');w.style.display='none';}else{row.classList.add('open');w.style.display='block';}}
 function applyFilters(){var p=new URLSearchParams(window.location.search);var mn=document.getElementById('price_min').value;var mx=document.getElementById('price_max').value;var fb=document.getElementById('filter_brand').value;if(mn)p.set('price_min',mn);else p.delete('price_min');if(mx)p.set('price_max',mx);else p.delete('price_max');if(fb)p.set('filter_brand',fb);else p.delete('filter_brand');window.location.search=p.toString();}
 function resetFilters(){var p=new URLSearchParams(window.location.search);p.delete('price_min');p.delete('price_max');p.delete('filter_brand');window.location.search=p.toString();}
 function orderFromSupplier(btn,article,brand){if(btn.disabled)return;btn.disabled=true;var ot=btn.textContent;btn.textContent='✓';var dd=parseInt(btn.getAttribute('data-delivery-days'))||0;var dt=btn.getAttribute('data-delivery-text')||'';var supplier=btn.getAttribute('data-supplier')||'moskvorechie';fetch('/local/ajax/order_from_supplier.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({article:article,brand:brand,supplier:supplier,quantity:1,delivery_days:dd,delivery_text:dt})}).then(function(r){return r.json();}).then(function(data){if(data.success){btn.style.background='#059669';btn.style.pointerEvents='none';}else{btn.textContent=ot;btn.disabled=false;}}).catch(function(){btn.textContent=ot;btn.disabled=false;});}
-function escapeHtml(str){var d=document.createElement('div');d.textContent=str;return d.innerHTML;}
-function numberFormat(num){return new Intl.NumberFormat('ru-RU').format(num);}
 
 </script>
 <?php require($_SERVER["DOCUMENT_ROOT"] . "/bitrix/footer.php"); ?>

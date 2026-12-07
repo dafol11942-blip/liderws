@@ -65,6 +65,7 @@ require_once($_SERVER["DOCUMENT_ROOT"] . "/local/php_interface/init_pricing.php"
 require_once($_SERVER["DOCUMENT_ROOT"] . "/local/php_interface/lib/Search/BrandNormalizer.php");
 
 use Lider\Search\BrandNormalizer;
+use Lider\Search\LocalCatalogSearch;
 
 $isManager = isManager();
 $favSupplierKeys = $USER->IsAuthorized() ? getFavoritedSupplierKeys($USER->GetID()) : [];
@@ -88,9 +89,9 @@ function dRange($d) { return $d >= 0 ? $d . ' дн.' : '—'; }
 <?php if (!$q): ?>
 <div class="hero">
     <h1><svg class="icon"><use href="#icon-search"></use></svg> Поиск автозапчастей</h1>
-    <p>Введите артикул запчасти</p>
+    <p>Введите артикул или название запчасти</p>
     <form class="hero-frm" method="get">
-        <input type="text" name="q" class="hero-inp" placeholder="Например: W7008" autofocus autocomplete="off">
+        <input type="text" name="q" class="hero-inp" placeholder="Например: W7008 или масло моторное" autofocus autocomplete="off">
         <button type="submit" class="hero-btn">Найти</button>
     </form>
 </div>
@@ -104,104 +105,26 @@ function dRange($d) { return $d >= 0 ? $d . ' дн.' : '—'; }
     <span class="topbar-info">Поиск: <strong><?=esc($q)?></strong></span>
 </div>
 <?php
-// Собственный склад — рендерим сразу серверно (как parts-search/), без AJAX-заглушки
-// с мёртвой ссылкой "Показать →". LOGIC=>OR должен быть ВЛОЖЕННЫМ подмассивом —
-// слитый на один уровень с IBLOCK_ID/ACTIVE превращает фильтр в "IBLOCK_ID=55 ИЛИ ACTIVE=Y ИЛИ ...".
-// Делим найденное на своём складе на "искомый артикул" (точное совпадение по артикулу)
-// и "аналоги" — по аналогии с делением exact/analogs у заказного товара (search/ajax.php).
-$normQ = BrandNormalizer::normalizeArticle($q);
-$localOrBlock = ['LOGIC' => 'OR',
-    ['%NAME' => $q], ['PROPERTY_CML2_ARTICLE' => $q],
-    ['%PROPERTY_CML2_ARTICLE' => $q], ['%DETAIL_TEXT' => $q],
-    ['PROPERTY_CML2_MANUFACTURER' => $q], ['%PROPERTY_CML2_MANUFACTURER' => $q],
-];
-// Артикулы на своём складе (и кросс-номера в DETAIL_TEXT аналогов) хранятся слитно
-// ("273012B010"), а пользователь часто вводит их с разделителями, как в документации
-// на деталь ("27301-2B010"). Без нормализованного варианта по всем тем же полям
-// LIKE-фильтр по "сырому" $q не находил ни сам товар, ни его аналоги на складе,
-// и страница показывала только предложения поставщиков.
-if ($normQ !== '' && $normQ !== mb_strtolower($q)) {
-    $localOrBlock[] = ['%NAME' => $normQ];
-    $localOrBlock[] = ['PROPERTY_CML2_ARTICLE' => $normQ];
-    $localOrBlock[] = ['%PROPERTY_CML2_ARTICLE' => $normQ];
-    $localOrBlock[] = ['%DETAIL_TEXT' => $normQ];
-    $localOrBlock[] = ['PROPERTY_CML2_MANUFACTURER' => $normQ];
-    $localOrBlock[] = ['%PROPERTY_CML2_MANUFACTURER' => $normQ];
-}
-// Ищем по всем трём каталожным инфоблокам сразу — bitrix:catalog.section
-// принимает только один IBLOCK_ID за раз, поэтому ID группируем по
-// принадлежности к инфоблоку и ниже рендерим компонент по одному разу на
-// каждый инфоблок, где что-то нашлось (см. renderLocalCards()).
-$localExactIdsByIblock = [];
-$localAnalogIdsByIblock = [];
-$localIdsRes = CIBlockElement::GetList([], [
-    'IBLOCK_ID' => [55, 56, 57],
-    'ACTIVE'    => 'Y',
-    'CATALOG_AVAILABLE' => 'Y', // держим в паре с HIDE_NOT_AVAILABLE=>Y у catalog.section ниже, иначе счётчик считает и то, что компонент скроет
-    $localOrBlock,
-], false, false, ['ID', 'IBLOCK_ID', 'PROPERTY_CML2_ARTICLE']);
-while ($row = $localIdsRes->Fetch()) {
-    $isExact = $normQ !== '' && BrandNormalizer::normalizeArticle($row['PROPERTY_CML2_ARTICLE_VALUE'] ?? '') === $normQ;
-    $bucket = $isExact ? 'localExactIdsByIblock' : 'localAnalogIdsByIblock';
-    ${$bucket}[(int)$row['IBLOCK_ID']][] = $row['ID'];
-}
-$localExactIds = array_merge(...array_values($localExactIdsByIblock ?: [[]]));
-$localAnalogIds = array_merge(...array_values($localAnalogIdsByIblock ?: [[]]));
-$localCount = count($localExactIds) + count($localAnalogIds);
-
-function renderLocalCards(array $idsByIblock): void {
-    global $arrFilter, $APPLICATION;
-    foreach ($idsByIblock as $iblockId => $ids) {
-        if (!$ids) continue;
-        $brandPropCode = getBrandPropertyCode($iblockId);
-        $arrFilter = [['ID' => $ids]];
-        $APPLICATION->IncludeComponent("bitrix:catalog.section", "lider_style", [
-            "IBLOCK_TYPE"          => "1c_catalog",
-            "IBLOCK_ID"            => $iblockId,
-            "INCLUDE_SUBSECTIONS"  => "Y",
-            "SHOW_ALL_WO_SECTION"  => "Y",
-            "ELEMENT_SORT_FIELD"   => "sort",
-            "ELEMENT_SORT_ORDER"   => "asc",
-            "FILTER_NAME"          => "arrFilter",
-            "PRICE_CODE"           => ["Ручная розничная цена"],
-            "PROPERTY_CODE"        => array_values(array_filter(["CML2_ARTICLE", "CML2_MANUFACTURER", $brandPropCode, "IN_STOCK"])),
-            "PAGE_ELEMENT_COUNT"   => "12",
-            "HIDE_NOT_AVAILABLE"   => "Y",
-            "BASKET_URL"           => "/personal/cart/",
-            "CACHE_TYPE"           => "A",
-            "CACHE_TIME"           => "300",
-            "SET_TITLE"            => "N",
-        ], false);
-    }
-}
+// Словесный запрос ищет только по локальному каталогу: этап поставщиков
+// предназначен для выбора бренда и цен по конкретному артикулу.
+$isArticleQuery = LocalCatalogSearch::isArticleQuery($q);
+$localResult = (new LocalCatalogSearch())->search($q, (int)($_REQUEST['PAGEN_1'] ?? 1));
+$localCount = $localResult['total'];
 ?>
 <?php if ($localCount > 0): ?>
 <h2 class="sec-h sec-h--local"><svg class="icon"><use href="#icon-check-circle"></use></svg> На нашем складе <span class="topbar-info">(<?=$localCount?>)</span></h2>
-
-<?php if ($localExactIds): ?>
-<div class="ft-sec ft-sec--exact">
-    <div class="ft-sec-head">
-        <span class="ft-sec-title"><svg class="icon"><use href="#icon-check-circle"></use></svg> Искомый артикул</span>
-        <span class="ft-sec-sub"><?=esc($q)?> — <?=count($localExactIds)?> шт.</span>
-    </div>
-    <div class="ft-secbody">
-    <?php renderLocalCards($localExactIdsByIblock); ?>
-    </div>
-</div>
-<?php endif; ?>
-
-<?php if ($localAnalogIds): ?>
-<div class="ft-sec ft-sec--analog">
-    <div class="ft-sec-head">
-        <span class="ft-sec-title"><svg class="icon"><use href="#icon-refresh"></use></svg> Аналоги</span>
-        <span class="ft-sec-sub"><?=count($localAnalogIds)?> шт.</span>
-    </div>
-    <div class="ft-secbody">
-    <?php renderLocalCards($localAnalogIdsByIblock); ?>
-    </div>
-</div>
-<?php endif; ?>
-
+<?php
+// Общий результат по всем инфоблокам: одна сетка и одна пагинация вместо
+// независимых catalog.section для ВАЗ, иномарок и масел.
+$arResult = [
+    'ITEMS' => $localResult['items'],
+    'NAV_RESULT' => (object)[
+        'NavPageCount' => $localResult['pages'],
+        'NavPageNomer' => $localResult['page'],
+    ],
+];
+require $_SERVER['DOCUMENT_ROOT'] . '/local/templates/lider_modern/components/bitrix/catalog.section/lider_style/template.php';
+?>
 <?php endif; ?>
 <div id="loader" class="loader hidden"><div class="spinner"></div><div id="loaderText">Ищем бренды...</div></div>
 <div id="brandStep"></div>
@@ -210,6 +133,7 @@ function renderLocalCards(array $idsByIblock): void {
 <script>
 (function(){
 var API='/search/ajax.php',Q=<?=json_encode($q, JSON_HEX_TAG | JSON_HEX_AMP)?>;
+var IS_ARTICLE_QUERY=<?=json_encode($isArticleQuery)?>,LOCAL_COUNT=<?=$localCount?>;
 // Форма запроса похожа на номер кузова (буквы+цифры-дефис-цифры), и на своём
 // складе ничего по нему нет — но это ещё может оказаться настоящий OEM-артикул
 // (см. F4J16-3707010 у Exeed), поэтому обычный поиск по артикулу всегда идёт
@@ -232,6 +156,7 @@ async function loadBrands(article){
         hide('loader');
         if(d.error){showError(d.error);return}
         if(!d.brands||!d.brands.length){
+            if(LOCAL_COUNT>0){return;}
             if(VIN_HINT){
                 showErrorHtml('По артикулу «'+esc(article)+'» ничего не найдено. '+esc(VIN_HINT)+' <a href="/podbor-po-vin/">Каталог и подбор по VIN →</a>');
             }else if(LOOKS_LIKE_FRAME){
@@ -264,9 +189,15 @@ async function loadBrands(article){
     }catch(e){hide('loader');showError('Ошибка: '+e.message)}
 }
 function showError(msg){showErrorHtml(esc(msg))}
-function showErrorHtml(html){hide('brandStep');show('emptyMsg');qs('#emptyMsg').innerHTML='<div class="hero-icon"><svg class="icon"><use href="#icon-alert"></use></svg></div><p>'+html+'</p><form class="hero-frm" method="get"><input type="text" name="q" class="hero-inp" placeholder="Попробуйте другой артикул" autofocus><button class="hero-btn">Найти</button></form>'}
+function showErrorHtml(html){hide('brandStep');show('emptyMsg');qs('#emptyMsg').innerHTML='<div class="hero-icon"><svg class="icon"><use href="#icon-alert"></use></svg></div><p>'+html+'</p><form class="hero-frm" method="get"><input type="text" name="q" class="hero-inp" placeholder="Попробуйте другое название или артикул" autofocus><button class="hero-btn">Найти</button></form>'}
 
-document.addEventListener('DOMContentLoaded',function(){loadBrands(Q)});
+document.addEventListener('DOMContentLoaded',function(){
+    if(IS_ARTICLE_QUERY){
+        loadBrands(Q);
+    }else if(LOCAL_COUNT===0){
+        showError('По запросу «'+Q+'» ничего не найдено');
+    }
+});
 })();
 </script>
 
