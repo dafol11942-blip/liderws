@@ -20,16 +20,18 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 Loader::includeModule('lider.sectionimages');
 Loader::includeModule('iblock');
-$candidateStore = new CandidateStore((int)$USER->GetID(), 'products');
+$imageMode = ($_GET['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
+$candidateScope = $imageMode === 'with_images' ? 'products-with-images' : 'products';
+$candidateStore = new CandidateStore((int)$USER->GetID(), $candidateScope);
 $productsRepository = new ProductRepository();
 $foundProducts = [];
 foreach ($candidateStore->all() as $productId => $found) {
-    if ($productsRepository->getEmptyProduct((int)$productId)) {
+    if ($productsRepository->getProduct((int)$productId, $imageMode)) {
         $foundProducts[$productId] = $found;
     }
 }
 $showEmptyResults = true;
-$actionUrl = '/bitrix/admin/lider_sectionimages.php?entity=products&lang=' . LANGUAGE_ID;
+$actionUrl = '/bitrix/admin/lider_sectionimages.php?entity=products&lang=' . LANGUAGE_ID . '&image_mode=' . $imageMode;
 $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 while (ob_get_level() > 0) {

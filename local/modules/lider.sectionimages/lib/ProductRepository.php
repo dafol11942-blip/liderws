@@ -8,20 +8,40 @@ class ProductRepository
 {
     public function getEmptyProducts(array $criteria = [], int $limit = 100): array
     {
+        $criteria['image_mode'] = 'empty';
+
+        return $this->getProducts($criteria, $limit);
+    }
+
+    public function getEmptyProduct(int $productId): ?array
+    {
+        return $this->getProduct($productId);
+    }
+
+    public function getProducts(array $criteria = [], int $limit = 100): array
+    {
         $branch = trim((string)($criteria['branch'] ?? ''));
         $branches = $this->getBranches();
         if ($branch !== '' && !isset($branches[$branch])) {
             return [];
         }
-
+        $imageMode = ($criteria['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
         $filter = [
             'IBLOCK_ID' => $branch !== ''
                 ? (int)$branches[$branch]['id']
                 : array_map(static fn(array $item): int => (int)$item['id'], $branches),
             'ACTIVE' => 'Y',
-            'PREVIEW_PICTURE' => false,
-            'DETAIL_PICTURE' => false,
         ];
+        if ($imageMode === 'with_images') {
+            $filter[] = [
+                'LOGIC' => 'OR',
+                ['!PREVIEW_PICTURE' => false],
+                ['!DETAIL_PICTURE' => false],
+            ];
+        } else {
+            $filter['PREVIEW_PICTURE'] = false;
+            $filter['DETAIL_PICTURE'] = false;
+        }
         $productId = (int)($criteria['id'] ?? 0);
         if ($productId > 0) {
             $filter['ID'] = $productId;
@@ -54,7 +74,8 @@ class ProductRepository
         );
         while ($row = $res->Fetch()) {
             $id = (int)$row['ID'];
-            if ((int)$row['PREVIEW_PICTURE'] > 0 || (int)$row['DETAIL_PICTURE'] > 0) {
+            $hasImage = (int)$row['PREVIEW_PICTURE'] > 0 || (int)$row['DETAIL_PICTURE'] > 0;
+            if (($imageMode === 'empty' && $hasImage) || ($imageMode === 'with_images' && !$hasImage)) {
                 continue;
             }
             $result[$id] = $this->formatProduct($row);
@@ -63,13 +84,13 @@ class ProductRepository
         return $result;
     }
 
-    public function getEmptyProduct(int $productId): ?array
+    public function getProduct(int $productId, string $imageMode = 'empty'): ?array
     {
         if ($productId <= 0) {
             return null;
         }
 
-        return $this->getEmptyProducts(['id' => $productId], 1)[$productId] ?? null;
+        return $this->getProducts(['id' => $productId, 'image_mode' => $imageMode], 1)[$productId] ?? null;
     }
 
     private function formatProduct(array $row): array
@@ -94,6 +115,8 @@ class ProductRepository
             }
         }
 
+        $imageId = (int)($row['DETAIL_PICTURE'] ?: $row['PREVIEW_PICTURE']);
+
         return [
             'ID' => $id,
             'IBLOCK_ID' => $iblockId,
@@ -103,6 +126,7 @@ class ProductRepository
             'ARTICLE' => $article,
             'BRANCH' => $branchName,
             'BRANCH_SLUG' => $branchSlug,
+            'IMAGE_URL' => $imageId > 0 ? (string)\CFile::GetPath($imageId) : '',
             'URL' => function_exists('catalogElementUrl')
                 ? catalogElementUrl($branchSlug, $row)
                 : '/catalog/' . $branchSlug . '/' . $row['CODE'] . '/',

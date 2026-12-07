@@ -39,8 +39,10 @@ Loader::includeModule('lider.sectionimages');
 Loader::includeModule('iblock');
 
 $moduleId = 'lider.sectionimages';
-$sessionKey = 'LIDER_PRODUCT_IMAGES_CANDIDATES';
-$candidateStore = new CandidateStore((int)$USER->GetID(), 'products');
+$imageMode = ($_REQUEST['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
+$sessionKey = 'LIDER_PRODUCT_IMAGES_CANDIDATES_' . $imageMode;
+$candidateScope = $imageMode === 'with_images' ? 'products-with-images' : 'products';
+$candidateStore = new CandidateStore((int)$USER->GetID(), $candidateScope);
 
 if (($_POST['action'] ?? '') === 'dismiss') {
     $productId = (int)($_POST['product_id'] ?? 0);
@@ -82,9 +84,9 @@ try {
     );
     $completedRequests = 0;
     foreach ($selectedIds as $productId) {
-        $product = $productsRepository->getEmptyProduct($productId);
+        $product = $productsRepository->getProduct($productId, $imageMode);
         if (!$product) {
-            $errors[] = 'Товар #' . $productId . ' уже содержит изображение или недоступен.';
+            $errors[] = 'Товар #' . $productId . ' не соответствует выбранному режиму или недоступен.';
             continue;
         }
         if ($completedRequests > 0) {

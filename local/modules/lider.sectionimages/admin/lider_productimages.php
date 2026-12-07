@@ -21,10 +21,12 @@ if (!$USER->IsAdmin()) {
 }
 
 $moduleId = 'lider.sectionimages';
-$sessionKey = 'LIDER_PRODUCT_IMAGES_CANDIDATES';
+$imageMode = ($_GET['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
+$sessionKey = 'LIDER_PRODUCT_IMAGES_CANDIDATES_' . $imageMode;
 $criteria = [
     'search' => trim((string)($_GET['search'] ?? '')),
     'branch' => trim((string)($_GET['branch'] ?? '')),
+    'image_mode' => $imageMode,
 ];
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
     ['entity' => 'products', 'lang' => LANGUAGE_ID],
@@ -39,7 +41,8 @@ $hasEnvironmentKey = is_string($environmentKey) && trim($environmentKey) !== '';
 $apiKey = $hasEnvironmentKey
     ? trim($environmentKey)
     : trim((string)Option::get($moduleId, 'brave_api_key', ''));
-$candidateStore = new CandidateStore((int)$USER->GetID(), 'products');
+$candidateScope = $imageMode === 'with_images' ? 'products-with-images' : 'products';
+$candidateStore = new CandidateStore((int)$USER->GetID(), $candidateScope);
 
 if (($_GET['action'] ?? '') === 'preview') {
     while (ob_get_level() > 0) {
@@ -111,9 +114,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $service = $createService();
                     $completedRequests = 0;
                     foreach ($selectedIds as $productId) {
-                        $product = $productsRepository->getEmptyProduct($productId);
+                        $product = $productsRepository->getProduct($productId, $imageMode);
                         if (!$product) {
-                            $errors[] = 'Товар #' . $productId . ' уже содержит изображение или недоступен.';
+                            $errors[] = 'Товар #' . $productId . ' не соответствует выбранному режиму или недоступен.';
                             continue;
                         }
                         if ($completedRequests > 0) {
@@ -164,7 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             continue;
                         }
                         try {
-                            $service->assign($productId, $candidate);
+                            $service->assign($productId, $candidate, $imageMode);
                             $candidateStore->remove($productId);
                             $successes[] = 'Изображение сохранено для товара «' . $found['product']['NAME'] . '».';
                         } catch (Throwable $e) {
@@ -219,10 +222,10 @@ if (!empty($_SESSION[$sessionKey . '_QUEUE_ERRORS'])) {
     unset($_SESSION[$sessionKey . '_QUEUE_ERRORS']);
 }
 
-$products = $productsRepository->getEmptyProducts($criteria);
+$products = $productsRepository->getProducts($criteria);
 $foundProducts = [];
 foreach ($candidateStore->all() as $productId => $found) {
-    if ($productsRepository->getEmptyProduct((int)$productId)) {
+    if ($productsRepository->getProduct((int)$productId, $imageMode)) {
         $foundProducts[$productId] = $found;
     }
 }
@@ -275,18 +278,28 @@ if ($successes) {
 </style>
 
 <div class="lpi-note">
-    Показаны только активные товары с пустыми полями «Картинка для анонса» и «Детальная картинка».
-    Наследуемое изображение раздела не считается собственным. В кандидаты попадают только результаты,
-    в метаданных которых найден артикул товара без учёта дефисов и пробелов. Перед сохранением проверьте соответствие фото.
-    Права на использование внешних изображений также необходимо учитывать.
+    <?php if ($imageMode === 'with_images'): ?>
+        <strong>Режим замены существующих изображений.</strong> Показаны товары, у которых заполнено хотя бы одно поле
+        «Картинка для анонса» или «Детальная картинка». После ручного сохранения новое фото заменит текущее детальное изображение.
+    <?php else: ?>
+        Показаны только активные товары с пустыми полями «Картинка для анонса» и «Детальная картинка».
+        Наследуемое изображение раздела не считается собственным.
+    <?php endif; ?>
+    Сначала выполняется поиск по артикулу без учёта дефисов, пробелов и placeholder xxx/ххх, затем — по наименованию.
+    Перед сохранением проверьте соответствие фото. Права на использование внешних изображений также необходимо учитывать.
 </div>
 
 <div class="lpi-panel">
-    <h2>Найти товары без собственных изображений</h2>
+    <h2>Найти товары</h2>
     <form method="get" action="<?= $h($APPLICATION->GetCurPage()) ?>">
         <input type="hidden" name="entity" value="products">
         <input type="hidden" name="lang" value="<?= $h(LANGUAGE_ID) ?>">
         <div class="lpi-toolbar">
+            <label for="lpi-image-mode">Выборка</label>
+            <select class="adm-input" id="lpi-image-mode" name="image_mode">
+                <option value="empty" <?= $imageMode === 'empty' ? 'selected' : '' ?>>Без собственных изображений</option>
+                <option value="with_images" <?= $imageMode === 'with_images' ? 'selected' : '' ?>>С изображениями — поиск замены</option>
+            </select>
             <label for="lpi-search">ID, название, бренд или артикул</label>
             <input class="adm-input" id="lpi-search" type="search" name="search" value="<?= $h($criteria['search']) ?>" size="45" maxlength="300" placeholder="Например: 9091520005">
             <select class="adm-input" name="branch">
@@ -307,13 +320,14 @@ if ($successes) {
 <?php require __DIR__ . '/product_results_panel.php'; ?>
 
 <div class="lpi-panel">
-    <h2>Товары без собственных изображений <span class="lpi-muted">(<?= count($products) ?>)</span></h2>
+    <h2><?= $imageMode === 'with_images' ? 'Товары с изображениями — поиск замены' : 'Товары без собственных изображений' ?> <span class="lpi-muted">(<?= count($products) ?>)</span></h2>
     <?php if (!$products): ?>
         <p>По заданным условиям товары не найдены.</p>
     <?php else: ?>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpi-results" id="lpi-search-form" data-queue-url="/local/modules/lider.sectionimages/admin/product_queue.php?lang=<?= LANGUAGE_ID ?>" data-results-url="/local/modules/lider.sectionimages/admin/product_results.php?lang=<?= LANGUAGE_ID ?>">
+        <form method="post" action="<?= $h($actionUrl) ?>#lpi-results" id="lpi-search-form" data-queue-url="/local/modules/lider.sectionimages/admin/product_queue.php?lang=<?= LANGUAGE_ID ?>" data-results-url="/local/modules/lider.sectionimages/admin/product_results.php?lang=<?= LANGUAGE_ID ?>&image_mode=<?= $imageMode ?>">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="search">
+            <input type="hidden" name="image_mode" value="<?= $imageMode ?>">
             <div id="lpi-queue" style="display:none;margin:12px 0">
                 <strong id="lpi-queue-title">Подготовка очереди…</strong>
                 <progress id="lpi-queue-progress" value="0" max="100" style="display:block;width:100%;height:20px;margin:8px 0"></progress>
@@ -330,6 +344,9 @@ if ($successes) {
                 <tr class="adm-list-table-header">
                     <td style="width:35px"></td>
                     <td>Товар</td>
+                    <?php if ($imageMode === 'with_images'): ?>
+                        <td style="width:85px">Текущее фото</td>
+                    <?php endif; ?>
                     <td style="width:150px">Бренд</td>
                     <td style="width:150px">Артикул</td>
                     <td style="width:30%">Свой запрос (необязательно)</td>
@@ -342,6 +359,15 @@ if ($successes) {
                     <tr>
                         <td><input class="lpi-product-checkbox" type="checkbox" name="product_ids[]" value="<?= (int)$productId ?>"></td>
                         <td><a href="<?= $h($product['URL']) ?>" target="_blank" rel="noopener"><?= $h($product['NAME']) ?></a></td>
+                        <?php if ($imageMode === 'with_images'): ?>
+                            <td>
+                                <?php if ($product['IMAGE_URL'] !== ''): ?>
+                                    <a href="<?= $h($product['IMAGE_URL']) ?>" target="_blank" rel="noopener">
+                                        <img src="<?= $h($product['IMAGE_URL']) ?>" alt="" loading="lazy" style="width:60px;height:60px;object-fit:contain;background:#fff">
+                                    </a>
+                                <?php endif; ?>
+                            </td>
+                        <?php endif; ?>
                         <td><?= $h($product['BRAND']) ?></td>
                         <td><?= $h($product['ARTICLE']) ?></td>
                         <td><input class="adm-input" style="width:100%;min-width:220px" type="text" name="query_overrides[<?= (int)$productId ?>]" value="" placeholder="<?= $h($defaultQuery) ?>" maxlength="300"></td>
@@ -354,7 +380,7 @@ if ($successes) {
     <?php endif; ?>
 </div>
 
-<script src="/local/modules/lider.sectionimages/admin/product_images.js?v=1"></script>
+<script src="/local/modules/lider.sectionimages/admin/product_images.js?v=2"></script>
 
 <?php
 require_once $_SERVER['DOCUMENT_ROOT'] . '/bitrix/modules/main/include/epilog_admin.php';

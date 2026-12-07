@@ -134,6 +134,7 @@
                 body.append('action', 'search');
                 body.append('ajax_queue', '1');
                 body.append('sessid', sessid);
+                body.append('image_mode', searchForm.querySelector('input[name="image_mode"]').value);
                 batches[index].forEach(function (productId) {
                     body.append('product_ids[]', productId);
                     body.append('query_overrides[' + productId + ']', overrides[productId] || '');

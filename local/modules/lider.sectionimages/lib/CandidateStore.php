@@ -14,11 +14,15 @@ class CandidateStore
         if ($userId <= 0) {
             throw new RuntimeException('Не удалось определить администратора для хранения результатов.');
         }
-        if (!in_array($scope, ['sections', 'products'], true)) {
+        $directories = [
+            'sections' => 'candidates',
+            'products' => 'product-candidates',
+            'products-with-images' => 'product-candidates-with-images',
+        ];
+        if (!isset($directories[$scope])) {
             throw new RuntimeException('Неизвестный тип результатов поиска.');
         }
-        $directory = $scope === 'products' ? 'product-candidates' : 'candidates';
-        $this->directory = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . '/upload/lider.sectionimages/' . $directory;
+        $this->directory = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . '/upload/lider.sectionimages/' . $directories[$scope];
         $this->path = $this->directory . '/' . $userId . '.json';
     }
 

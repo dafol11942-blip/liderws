@@ -4,8 +4,11 @@ if (!$foundProducts && empty($showEmptyResults)) {
 }
 ?>
 <?php if ($foundProducts): ?>
-<div class="lpi-panel" id="lpi-results" data-queue-url="/local/modules/lider.sectionimages/admin/product_queue.php?lang=<?= LANGUAGE_ID ?>">
+<div class="lpi-panel" id="lpi-results" data-queue-url="/local/modules/lider.sectionimages/admin/product_queue.php?lang=<?= LANGUAGE_ID ?>&image_mode=<?= $imageMode ?>">
     <h2>Результаты подбора изображений товаров</h2>
+    <?php if ($imageMode === 'with_images'): ?>
+        <div class="lpi-note">Включена замена существующих изображений. Сохраняйте только варианты, которые должны заменить текущее фото товара.</div>
+    <?php endif; ?>
     <form method="post" action="<?= $h($actionUrl) ?>#lpi-results">
         <?= bitrix_sessid_post() ?>
         <input type="hidden" name="action" value="apply">

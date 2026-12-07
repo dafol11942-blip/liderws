@@ -62,11 +62,14 @@ class ProductImageService
         ];
     }
 
-    public function assign(int $productId, array $candidate): void
+    public function assign(int $productId, array $candidate, string $imageMode = 'empty'): void
     {
-        $product = $this->products->getEmptyProduct($productId);
+        $imageMode = $imageMode === 'with_images' ? 'with_images' : 'empty';
+        $product = $this->products->getProduct($productId, $imageMode);
         if (!$product) {
-            throw new RuntimeException('Товар не найден, неактивен или уже содержит собственное изображение.');
+            throw new RuntimeException($imageMode === 'with_images'
+                ? 'Товар не найден, неактивен или больше не содержит собственное изображение.'
+                : 'Товар не найден, неактивен или уже содержит собственное изображение.');
         }
         $imageUrl = trim((string)($candidate['image_url'] ?? ''));
         if ($imageUrl === '') {
