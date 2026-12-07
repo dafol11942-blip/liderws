@@ -116,6 +116,8 @@ foreach (CATALOG_BRANCHES as $branch => $info) {
     $root = resolveEffectiveRoot($iblockId);
     $hidden = array_flip($root['skippedIds']);
     $rootIds = array_flip($root['rootIds']);
+    $sectionMerges = catalogSectionMerges($iblockId, $root['rootIds']);
+    $mergedSources = array_flip(array_keys($sectionMerges['PRIMARY_BY_SOURCE']));
 
     // Все активные разделы ветки — для подъёма от раздела товара к предкам.
     $sections = [];
@@ -151,12 +153,20 @@ foreach (CATALOG_BRANCHES as $branch => $info) {
         }
     }
 
+    foreach ($sectionMerges['PRIMARY_BY_SOURCE'] as $sourceId => $primarySection) {
+        if (!isset($usedSections[$sourceId])) {
+            continue;
+        }
+        $primaryId = (int)$primarySection['ID'];
+        $usedSections[$primaryId] = max($usedSections[$primaryId] ?? 0, $usedSections[$sourceId]);
+    }
+
     $catalogTags[] = sitemapUrlTag($prefix, sitemapDate($branchLastmod ?: time()));
     $sectionCount = 0;
     foreach ($usedSections as $sid => $ts) {
         $section = $sections[$sid];
-        if (isset($hidden[$sid]) || isset($rootIds[$sid]) || (string)$section['CODE'] === '') {
-            continue; // технические обёртки 1С (см. resolveEffectiveRoot) своих страниц не имеют
+        if (isset($hidden[$sid]) || isset($rootIds[$sid]) || isset($mergedSources[$sid]) || (string)$section['CODE'] === '') {
+            continue; // обёртки 1С и объединённые дубли не имеют отдельных страниц
         }
         $catalogTags[] = sitemapUrlTag($prefix . $section['CODE'] . '/', sitemapDate($ts));
         $sectionCount++;

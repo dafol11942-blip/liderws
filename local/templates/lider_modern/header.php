@@ -156,6 +156,7 @@ function pickCatalogNavIcon(string $name): string {
         $catalogNavSections = [];
         foreach (CATALOG_BRANCHES as $branchSlug => $branchInfo) {
             $branchRoot = resolveEffectiveRoot($branchInfo['id']);
+            $sectionMerges = catalogSectionMerges((int)$branchInfo['id'], $branchRoot['rootIds']);
             $subRes = CIBlockSection::GetList(
                 ['SORT' => 'ASC', 'NAME' => 'ASC'],
                 ['IBLOCK_ID' => $branchInfo['id'], 'SECTION_ID' => $branchRoot['rootIds'], 'ACTIVE' => 'Y'],
@@ -164,6 +165,9 @@ function pickCatalogNavIcon(string $name): string {
             );
             $subs = [];
             while ($sub = $subRes->GetNext()) {
+                if (isset($sectionMerges['PRIMARY_BY_SOURCE'][(int)$sub['ID']])) {
+                    continue;
+                }
                 $subs[] = $sub;
             }
             $catalogNavSections[] = [
@@ -273,17 +277,17 @@ function pickCatalogNavIcon(string $name): string {
                 <a href="/podbor-po-vin/" class="header-nav__accent"><svg class="icon"><use href="#icon-car"></use></svg> Подбор по VIN</a>
                 <a href="/service-parts/" class="header-nav__accent"><svg class="icon"><use href="#icon-wrench"></use></svg> Запчасти для ТО</a>
                 <?php
-                // Масла, фильтры и колодки есть и у ВАЗ, и у Иномарок — отдельными
-                // разделами (у масел — внутри одного инфоблока, у фильтров и
-                // колодок — в разных). Меню собираем из реальных подразделов
-                // (раньше адреса были прописаны вручную и вели на старые разделы
-                // прежней выгрузки, где товаров в разы меньше) и группируем по
+                // Меню собираем из реальных подразделов (раньше адреса были
+                // прописаны вручную и вели на старые разделы прежней выгрузки,
+                // где товаров в разы меньше). Фильтры и колодки группируем по
                 // ветке: заголовок «ВАЗ» / «Иномарки» со ссылкой на родительский
                 // раздел, между группами разделитель. Родитель ищется по имени
                 // (без учёта регистра/пробелов) на первых уровнях ветки — самый
                 // верхний из совпавших; $itemPattern оставляет только нужные
                 // подразделы (у колодок — колодки и диски, у масел — масла и
                 // жидкости, остальное есть в каталоге по ссылке «все →»).
+                // Для масел берём только основные разделы: их страницы уже
+                // объединяют товары ВАЗ и иномарок через catalogSectionMerges().
                 $headerNavGroups = function (array $groupSpecs, string $itemPattern = ''): array {
                     $norm = static fn($s) => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string)$s)));
                     $groups = [];
@@ -323,8 +327,7 @@ function pickCatalogNavIcon(string $name): string {
                 };
                 $headerNavMenus = [
                     ['TITLE' => 'Масла', 'URL' => '/catalog/maslo/', 'GROUPS' => $headerNavGroups([
-                        ['maslo', 'Масла и технические жидкости ВАЗ', 'ВАЗ'],
-                        ['maslo', 'Масла и технические жидкости Иномарки', 'Иномарки'],
+                        ['maslo', 'Масла и технические жидкости ВАЗ', 'Категории'],
                     ], '/масл|жидкост|антифриз|тосол/iu')],
                     ['TITLE' => 'Фильтры', 'GROUPS' => $headerNavGroups([
                         ['vaz', 'Фильтры ВАЗ', 'ВАЗ'],

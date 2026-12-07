@@ -79,6 +79,7 @@ $catalogPrefix = '/catalog/' . $branch . '/';
 $effectiveRoot = resolveEffectiveRoot($iblockId);
 $effectiveRootIds = $effectiveRoot['rootIds'];
 $effectiveRootSkippedIds = $effectiveRoot['skippedIds'];
+$sectionMerges = catalogSectionMerges($iblockId, $effectiveRootIds);
 
 $segments = array_slice($allSegments, 1);
 
@@ -121,6 +122,12 @@ if ($sectionCode) {
 if (!$isElement && $sectionCode && !$sectionId) {
     $redirectOrNotFound((string)end($segments));
 }
+if (!$isElement && isset($sectionMerges['PRIMARY_BY_SOURCE'][$sectionId])) {
+    $primarySection = $sectionMerges['PRIMARY_BY_SOURCE'][$sectionId];
+    LocalRedirect($catalogPrefix . $primarySection['CODE'] . '/', false, '301 Moved Permanently');
+}
+$sectionFilterIds = $sectionId > 0 ? catalogMergedSectionIds($sectionMerges, $sectionId) : [];
+$isMergedSection = count($sectionFilterIds) > 1;
 
 // --- Сортировка (общая для раздела и корня каталога) ---
 $currentSort = $_GET['sort'] ?? 'popular';
@@ -144,12 +151,22 @@ $rsAllSections = CIBlockSection::GetList(['SORT' => 'ASC'], ['IBLOCK_ID' => $ibl
 while ($row = $rsAllSections->GetNext()) {
     $sidebarSectionsByParent[(int)$row['IBLOCK_SECTION_ID']][] = $row;
 }
+foreach ($sectionMerges['GROUPS'] as $primaryId => $mergeGroup) {
+    $mergedChildren = $sidebarSectionsByParent[$primaryId] ?? [];
+    foreach ($mergeGroup['SOURCE_IDS'] as $sourceId) {
+        $mergedChildren = array_merge($mergedChildren, $sidebarSectionsByParent[$sourceId] ?? []);
+    }
+    $sidebarSectionsByParent[$primaryId] = $mergedChildren;
+}
 
 $sidebarActivePath = [];
 if ($sectionId > 0) {
     $rsActiveChain = CIBlockSection::GetNavChain($iblockId, $sectionId, ['ID']);
     while ($arChainItem = $rsActiveChain->GetNext()) {
-        $sidebarActivePath[] = (int)$arChainItem['ID'];
+        $activePathSectionId = (int)$arChainItem['ID'];
+        $sidebarActivePath[] = isset($sectionMerges['PRIMARY_BY_SOURCE'][$activePathSectionId])
+            ? (int)$sectionMerges['PRIMARY_BY_SOURCE'][$activePathSectionId]['ID']
+            : $activePathSectionId;
     }
 }
 
@@ -187,6 +204,9 @@ function renderCategoryTreeNode($section, $sectionsByParent, $activePath, $curre
 $sidebarCategoryTreeHtml = '';
 foreach ($effectiveRootIds as $effectiveRootId) {
     foreach (($sidebarSectionsByParent[$effectiveRootId] ?? []) as $topSection) {
+        if (isset($sectionMerges['PRIMARY_BY_SOURCE'][(int)$topSection['ID']])) {
+            continue;
+        }
         $sidebarCategoryTreeHtml .= renderCategoryTreeNode($topSection, $sidebarSectionsByParent, $sidebarActivePath, $sectionId, $catalogPrefix);
     }
 }
@@ -225,6 +245,9 @@ if ($chainSectionId > 0) {
     while ($arSec = $rsChain->GetNext()) {
         if (in_array((int)$arSec['ID'], $effectiveRootSkippedIds, true)) {
             continue; // скрытая техническая обёртка (может быть несколько подряд) — см. resolveEffectiveRoot()
+        }
+        if (isset($sectionMerges['PRIMARY_BY_SOURCE'][(int)$arSec['ID']])) {
+            $arSec = $sectionMerges['PRIMARY_BY_SOURCE'][(int)$arSec['ID']];
         }
         $breadcrumbs[] = ['NAME' => $arSec['NAME'], 'LINK' => $catalogPrefix . $arSec['CODE'] . '/'];
     }
@@ -452,7 +475,7 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
             <?php
             $subSections = CIBlockSection::GetList(
                 ['SORT' => 'ASC'],
-                ['IBLOCK_ID' => $iblockId, 'SECTION_ID' => $sectionId, 'ACTIVE' => 'Y'],
+                ['IBLOCK_ID' => $iblockId, 'SECTION_ID' => $sectionFilterIds, 'ACTIVE' => 'Y'],
                 false,
                 ['ID', 'NAME', 'CODE', 'PICTURE']
             );
@@ -508,14 +531,20 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
                 </div>
             </div>
 
-            <?php $APPLICATION->IncludeComponent(
+            <?php
+            if ($isMergedSection) {
+                $arrFilter['SECTION_ID'] = $sectionFilterIds;
+                $arrFilter['INCLUDE_SUBSECTIONS'] = 'Y';
+            }
+            $APPLICATION->IncludeComponent(
                 "bitrix:catalog.section",
                 "lider_style",
                 array(
                     "IBLOCK_TYPE"       => "1c_catalog",
                     "IBLOCK_ID"         => $iblockId,
-                    "SECTION_ID"        => $sectionId,
-                    "SECTION_CODE"      => $sectionCode,
+                    "SECTION_ID"        => $isMergedSection ? 0 : $sectionId,
+                    "SECTION_CODE"      => $isMergedSection ? '' : $sectionCode,
+                    "SHOW_ALL_WO_SECTION" => $isMergedSection ? "Y" : "N",
                     "INCLUDE_SUBSECTIONS" => "Y",
                     "ELEMENT_SORT_FIELD"  => $sortField,
                     "ELEMENT_SORT_ORDER"  => $sortOrder,
@@ -552,6 +581,9 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
             );
             $topHtml = '';
             while ($top = $topSections->GetNext()) {
+                if (isset($sectionMerges['PRIMARY_BY_SOURCE'][(int)$top['ID']])) {
+                    continue;
+                }
                 $topUrl = $catalogPrefix . $top['CODE'] . '/';
                 $imgTag = '';
                 if (!empty($top['PICTURE'])) {
