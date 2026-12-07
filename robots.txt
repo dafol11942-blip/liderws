@@ -1,6 +1,10 @@
 # robots.txt — liderws.ru
 # Магазин автозапчастей ЛИДЕР, Елабуга. Описание сайта для ИИ-ассистентов: https://liderws.ru/llms.txt
 
+User-agent: SemrushBot
+User-agent: SERankingBacklinksBot
+Disallow: /
+
 User-agent: *
 Disallow: /cgi-bin
 Disallow: /bitrix/

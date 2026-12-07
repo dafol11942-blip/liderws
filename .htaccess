@@ -8,6 +8,11 @@ ErrorDocument 404 /404.php
 	# Запрет доступа к директориям систем контроля версий (.git, .svn, .hg)
 	RewriteRule (^|/)\.(git|svn|hg)(/|$) - [F,L]
 
+	# SEO-краулеры создают десятки тысяч обращений к каталогу в сутки.
+	# Возвращаем 403 до запуска PHP; поисковые роботы Google и Яндекса не затрагиваются.
+	RewriteCond %{HTTP_USER_AGENT} (SemrushBot|SERankingBacklinksBot) [NC]
+	RewriteRule ^ - [F,L]
+
 	# Склейка зеркал: www.liderws.ru -> liderws.ru (один основной адрес для Google и Яндекса)
 	RewriteCond %{HTTP_HOST} ^www\.liderws\.ru$ [NC]
 	RewriteRule ^(.*)$ https://liderws.ru/$1 [R=301,L]
