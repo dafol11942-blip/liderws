@@ -1,4 +1,5 @@
 <?php
+use Lider\SectionImages\ProductCandidateSelector;
 ?>
 <div class="lpi-panel" id="lpi-selection">
     <h2>Список для поиска <span class="lpi-muted">(<?= count($selectedProducts) ?>)</span></h2>
