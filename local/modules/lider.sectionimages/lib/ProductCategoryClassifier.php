@@ -81,6 +81,54 @@ class ProductCategoryClassifier
             'name' => 'Жидкость тормозная',
             'pattern' => '/тормозн\w*\s+жидк/iu',
         ],
+        'cleaner' => [
+            'name' => 'Очиститель',
+            'pattern' => '/очистител|чистящ\w*\s+средств/iu',
+        ],
+        'polish' => [
+            'name' => 'Полироль',
+            'pattern' => '/полирол|полировочн\w*\s+(?:паст|средств)/iu',
+        ],
+        'lapping_paste' => [
+            'name' => 'Паста притирочная',
+            'pattern' => '/притирочн\w*\s+паст|паст\w*\s+притирочн/iu',
+        ],
+        'lubricant' => [
+            'name' => 'Смазка',
+            'pattern' => '/смазк/iu',
+        ],
+        'primer' => [
+            'name' => 'Грунт',
+            'pattern' => '/(?<![а-яё])грунт/iu',
+        ],
+        'paint' => [
+            'name' => 'Краска и автоэмаль',
+            'pattern' => '/автоэмал|кисть\s*-?\s*краск|(?<![а-яё])краск/iu',
+        ],
+        'anticorrosion' => [
+            'name' => 'Антикоррозийное средство',
+            'pattern' => '/антикор|антиграв|антисправ|мовил|преобразовател\w*\s+ржав/iu',
+        ],
+        'cold_weld' => [
+            'name' => 'Холодная сварка',
+            'pattern' => '/холодн\w*\s+сварк/iu',
+        ],
+        'sealant' => [
+            'name' => 'Герметик',
+            'pattern' => '/герметик/iu',
+        ],
+        'adhesive' => [
+            'name' => 'Клей',
+            'pattern' => '/(?<![а-яё])клей|клеящ/iu',
+        ],
+        'additive' => [
+            'name' => 'Присадка',
+            'pattern' => '/присадк/iu',
+        ],
+        'flush' => [
+            'name' => 'Промывка',
+            'pattern' => '/промывк/iu',
+        ],
         'shock_absorber' => [
             'name' => 'Амортизатор и стойка подвески',
             'pattern' => '/амортизатор|стойк\w*\s+(?:подвеск|передн|задн)/iu',
@@ -164,6 +212,67 @@ class ProductCategoryClassifier
         ],
     ];
 
+    public function getCategories(): array
+    {
+        $categories = [];
+        foreach (self::CATEGORIES as $categoryId => $definition) {
+            $categories[$categoryId] = $definition['name'];
+        }
+
+        return $categories;
+    }
+
+    public function resolveCategoryName(string $categoryName): ?array
+    {
+        $categoryName = trim((string)preg_replace('/\s+/u', ' ', $categoryName));
+        if (mb_strlen($categoryName) < 2 || mb_strlen($categoryName) > 100
+            || mb_strtolower($categoryName) === 'не определена') {
+            return null;
+        }
+        foreach ($this->getCategories() as $categoryId => $knownName) {
+            if (mb_strtolower($categoryName) === mb_strtolower($knownName)) {
+                return ['id' => $categoryId, 'name' => $knownName];
+            }
+        }
+
+        return [
+            'id' => 'custom_' . substr(hash('sha256', mb_strtolower($categoryName)), 0, 16),
+            'name' => $categoryName,
+        ];
+    }
+
+    public function classifyManually(string $categoryName, array $product): array
+    {
+        $category = $this->resolveCategoryName($categoryName);
+        if ($category === null) {
+            throw new \InvalidArgumentException('Укажите корректное название категории длиной от 2 до 100 символов.');
+        }
+
+        return [
+            'category_id' => $category['id'],
+            'category_name' => $category['name'],
+            'confidence' => 'high',
+            'confidence_label' => 'Выбрано вручную',
+            'matched_by' => 'Ручная корректировка',
+            'input_mode' => $this->getInputMode($product),
+            'needs_ai' => false,
+            'needs_review' => false,
+            'source' => 'manual',
+        ];
+    }
+
+    public function getInputMode(array $product): string
+    {
+        $brand = trim((string)($product['BRAND'] ?? ''));
+        $article = trim((string)($product['ARTICLE'] ?? ''));
+
+        return match (true) {
+            $brand !== '' && $article !== '' => 'Бренд + артикул + наименование',
+            $brand !== '' => 'Бренд + наименование',
+            default => 'Наименование',
+        };
+    }
+
     public function classify(array $product, string $sectionPath = ''): array
     {
         $productName = trim((string)($product['NAME'] ?? ''));
@@ -190,13 +299,7 @@ class ProductCategoryClassifier
             }
         }
 
-        $brand = trim((string)($product['BRAND'] ?? ''));
-        $article = trim((string)($product['ARTICLE'] ?? ''));
-        $inputMode = match (true) {
-            $brand !== '' && $article !== '' => 'Бренд + артикул + наименование',
-            $brand !== '' => 'Бренд + наименование',
-            default => 'Наименование',
-        };
+        $inputMode = $this->getInputMode($product);
 
         if ($best === null) {
             return [
@@ -207,6 +310,8 @@ class ProductCategoryClassifier
                 'matched_by' => 'Подходящее правило не найдено',
                 'input_mode' => $inputMode,
                 'needs_ai' => true,
+                'needs_review' => true,
+                'source' => 'rules',
             ];
         }
 
@@ -222,6 +327,8 @@ class ProductCategoryClassifier
             'matched_by' => $matchedBy,
             'input_mode' => $inputMode,
             'needs_ai' => false,
+            'needs_review' => $best['name_match'] === false,
+            'source' => 'rules',
         ];
     }
 }

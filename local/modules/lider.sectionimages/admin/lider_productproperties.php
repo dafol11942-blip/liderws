@@ -1,6 +1,9 @@
 <?php
 
+use Bitrix\Main\Config\Option;
+use Lider\SectionImages\AiProductCategoryClassifier;
 use Lider\SectionImages\CandidateStore;
+use Lider\SectionImages\OpenAiCompatibleClient;
 use Lider\SectionImages\ProductCategoryClassifier;
 use Lider\SectionImages\ProductRepository;
 
@@ -24,13 +27,131 @@ $successes = [];
 $productsRepository = new ProductRepository();
 $classifier = new ProductCategoryClassifier();
 $candidateStore = new CandidateStore((int)$USER->GetID(), 'product-categories');
+$moduleId = 'lider.sectionimages';
+$environmentKey = getenv('OPENAI_API_KEY');
+$hasEnvironmentKey = is_string($environmentKey) && trim($environmentKey) !== '';
+$aiApiKey = $hasEnvironmentKey
+    ? trim($environmentKey)
+    : trim((string)Option::get($moduleId, 'ai_api_key', ''));
+$environmentEndpoint = getenv('OPENAI_CHAT_COMPLETIONS_URL');
+$hasEnvironmentEndpoint = is_string($environmentEndpoint) && trim($environmentEndpoint) !== '';
+$aiEndpoint = $hasEnvironmentEndpoint
+    ? trim($environmentEndpoint)
+    : trim((string)Option::get($moduleId, 'ai_endpoint', OpenAiCompatibleClient::DEFAULT_ENDPOINT));
+$environmentModel = getenv('OPENAI_MODEL');
+$hasEnvironmentModel = is_string($environmentModel) && trim($environmentModel) !== '';
+$aiModel = $hasEnvironmentModel
+    ? trim($environmentModel)
+    : trim((string)Option::get($moduleId, 'ai_model', OpenAiCompatibleClient::DEFAULT_MODEL));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_bitrix_sessid()) {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
         $action = (string)($_POST['action'] ?? '');
-        if ($action === 'clear') {
+        if ($action === 'save_ai_settings') {
+            try {
+                $newEndpoint = $hasEnvironmentEndpoint
+                    ? $aiEndpoint
+                    : trim((string)($_POST['ai_endpoint'] ?? OpenAiCompatibleClient::DEFAULT_ENDPOINT));
+                $newModel = $hasEnvironmentModel
+                    ? $aiModel
+                    : trim((string)($_POST['ai_model'] ?? OpenAiCompatibleClient::DEFAULT_MODEL));
+                OpenAiCompatibleClient::validateEndpoint($newEndpoint);
+                if ($newModel === '' || mb_strlen($newModel) > 100) {
+                    throw new InvalidArgumentException('Укажите модель ИИ длиной до 100 символов.');
+                }
+
+                if (!$hasEnvironmentEndpoint) {
+                    Option::set($moduleId, 'ai_endpoint', $newEndpoint);
+                    $aiEndpoint = $newEndpoint;
+                }
+                if (!$hasEnvironmentModel) {
+                    Option::set($moduleId, 'ai_model', $newModel);
+                    $aiModel = $newModel;
+                }
+                if (!$hasEnvironmentKey) {
+                    if (!empty($_POST['remove_ai_api_key'])) {
+                        Option::delete($moduleId, 'ai_api_key');
+                        $aiApiKey = '';
+                    } else {
+                        $newKey = trim((string)($_POST['ai_api_key'] ?? ''));
+                        if ($newKey !== '') {
+                            Option::set($moduleId, 'ai_api_key', $newKey);
+                            $aiApiKey = $newKey;
+                        }
+                    }
+                }
+                $successes[] = 'Настройки ИИ сохранены.';
+            } catch (Throwable $e) {
+                $errors[] = $e->getMessage();
+            }
+        } elseif (str_starts_with($action, 'update_category:')) {
+            $productId = (int)substr($action, strlen('update_category:'));
+            $found = $candidateStore->get($productId);
+            if (!$found) {
+                $errors[] = 'Черновик товара #' . $productId . ' не найден.';
+            } else {
+                try {
+                    $categoryNames = (array)($_POST['category_names'] ?? []);
+                    $found['classification'] = $classifier->classifyManually(
+                        (string)($categoryNames[$productId] ?? ''),
+                        (array)$found['product']
+                    );
+                    $found['updated_at'] = date('c');
+                    $candidateStore->put($productId, $found);
+                    $successes[] = 'Категория товара «' . $found['product']['NAME'] . '» исправлена в черновике.';
+                } catch (Throwable $e) {
+                    $errors[] = $e->getMessage();
+                }
+            }
+        } elseif ($action === 'classify_ai') {
+            $selectedIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['ai_product_ids'] ?? [])))));
+            if ($aiApiKey === '') {
+                $errors[] = 'Сначала укажите API-ключ ИИ в настройках.';
+            } elseif (!$selectedIds) {
+                $errors[] = 'Выберите нераспознанные товары для обработки ИИ.';
+            } elseif (count($selectedIds) > 10) {
+                $errors[] = 'За один запуск ИИ можно обработать не более 10 товаров.';
+            } else {
+                @set_time_limit(360);
+                try {
+                    $aiClassifier = new AiProductCategoryClassifier(
+                        new OpenAiCompatibleClient($aiApiKey, $aiEndpoint, $aiModel),
+                        $classifier
+                    );
+                    $completedRequests = 0;
+                    foreach ($selectedIds as $productId) {
+                        $found = $candidateStore->get($productId);
+                        if (!$found || empty($found['classification']['needs_ai'])) {
+                            $errors[] = 'Товар #' . $productId . ' уже имеет категорию или отсутствует в черновике.';
+                            continue;
+                        }
+                        if ($completedRequests > 0) {
+                            usleep(300000);
+                        }
+                        try {
+                            $found['classification'] = $aiClassifier->classify(
+                                (array)$found['product'],
+                                (string)$found['section_path']
+                            );
+                            $found['ai_model'] = $aiModel;
+                            $found['updated_at'] = date('c');
+                            $candidateStore->put($productId, $found);
+                            $successes[] = 'ИИ определил категорию товара «' . $found['product']['NAME'] . '».';
+                        } catch (Throwable $e) {
+                            $errors[] = 'Товар «' . $found['product']['NAME'] . '»: ' . $e->getMessage();
+                            if (in_array((int)$e->getCode(), [401, 402, 403, 429], true)) {
+                                break;
+                            }
+                        }
+                        $completedRequests++;
+                    }
+                } catch (Throwable $e) {
+                    $errors[] = $e->getMessage();
+                }
+            }
+        } elseif ($action === 'clear') {
             $candidateStore->clear();
             $successes[] = 'Черновик классификации очищен. Товары и разделы не изменены.';
         } elseif ($action === 'classify') {
@@ -100,6 +221,7 @@ foreach ($products as $product) {
 }
 $foundProducts = $candidateStore->all();
 $categoryStats = [];
+$sourceStats = ['rules' => 0, 'manual' => 0, 'ai' => 0];
 $needsAi = 0;
 foreach ($foundProducts as $found) {
     $classification = (array)($found['classification'] ?? []);
@@ -107,6 +229,12 @@ foreach ($foundProducts as $found) {
     $categoryStats[$categoryName] = ($categoryStats[$categoryName] ?? 0) + 1;
     if (!empty($classification['needs_ai'])) {
         $needsAi++;
+    } else {
+        $source = (string)($classification['source'] ?? 'rules');
+        if (!isset($sourceStats[$source])) {
+            $source = 'rules';
+        }
+        $sourceStats[$source]++;
     }
 }
 arsort($categoryStats);
@@ -159,56 +287,119 @@ if ($successes) {
 </style>
 
 <div class="lpp-note">
-    <strong>Этап 1 — только черновик категорий.</strong> Классификация выполняется по правилам с учётом наименования и текущего раздела.
-    Товары не перемещаются, свойства и их значения не создаются и не изменяются. Внешний ИИ на этом запуске не вызывается.
-    Для нераспознанных товаров потребуется ИИ или ручная проверка на следующем согласованном этапе.
+    <strong>Этап 1 — только черновик категорий.</strong> Сначала применяются правила, затем выбранные нераспознанные товары можно отдельно передать ИИ.
+    Категорию любого товара можно исправить вручную. Товары не перемещаются, свойства и их значения не создаются и не изменяются.
+</div>
+
+<div class="lpp-panel">
+    <h2>Настройки ИИ</h2>
+    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 10 за запуск.</p>
+    <form method="post" action="<?= $h($actionUrl) ?>">
+        <?= bitrix_sessid_post() ?>
+        <input type="hidden" name="action" value="save_ai_settings">
+        <div class="lpp-toolbar">
+            <label for="lpp-ai-endpoint">Endpoint</label>
+            <input class="adm-input" id="lpp-ai-endpoint" type="url" name="ai_endpoint" value="<?= $h($aiEndpoint) ?>" size="60" maxlength="500" <?= $hasEnvironmentEndpoint ? 'readonly' : '' ?>>
+            <label for="lpp-ai-model">Модель</label>
+            <input class="adm-input" id="lpp-ai-model" type="text" name="ai_model" value="<?= $h($aiModel) ?>" size="22" maxlength="100" <?= $hasEnvironmentModel ? 'readonly' : '' ?>>
+        </div>
+        <?php if ($hasEnvironmentKey): ?>
+            <p class="lpp-muted">API-ключ задан через серверную переменную <code>OPENAI_API_KEY</code>.</p>
+        <?php else: ?>
+            <div class="lpp-toolbar">
+                <label for="lpp-ai-key">Новый API-ключ</label>
+                <input class="adm-input" id="lpp-ai-key" type="password" name="ai_api_key" value="" autocomplete="new-password" size="45">
+                <span class="lpp-muted"><?= $aiApiKey !== '' ? 'Ключ сохранён. Оставьте поле пустым, чтобы не менять его.' : 'Ключ ещё не задан.' ?></span>
+                <?php if ($aiApiKey !== ''): ?>
+                    <label><input type="checkbox" name="remove_ai_api_key" value="Y"> удалить сохранённый ключ</label>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+        <?php if ($hasEnvironmentEndpoint || $hasEnvironmentModel): ?>
+            <p class="lpp-muted">Параметры только для чтения заданы переменными окружения <code>OPENAI_CHAT_COMPLETIONS_URL</code> и <code>OPENAI_MODEL</code>.</p>
+        <?php endif; ?>
+        <input class="adm-btn" type="submit" value="Сохранить настройки ИИ">
+    </form>
 </div>
 
 <?php if ($foundProducts): ?>
     <div class="lpp-panel" id="lpp-results">
         <h2>Черновик классификации <span class="lpp-muted">(<?= count($foundProducts) ?>)</span></h2>
-        <p class="lpp-muted">Определено по правилам: <?= count($foundProducts) - $needsAi ?>; требуется ИИ или проверка: <?= $needsAi ?>.</p>
+        <p class="lpp-muted">
+            По правилам: <?= $sourceStats['rules'] ?>; исправлено вручную: <?= $sourceStats['manual'] ?>;
+            обработано ИИ: <?= $sourceStats['ai'] ?>; ожидает ИИ или проверки: <?= $needsAi ?>.
+        </p>
         <div class="lpp-stats">
             <?php foreach ($categoryStats as $categoryName => $count): ?>
                 <span class="lpp-stat"><?= $h($categoryName) ?>: <strong><?= (int)$count ?></strong></span>
             <?php endforeach; ?>
         </div>
-        <form method="post" action="<?= $h($actionUrl) ?>">
+        <div class="lpp-toolbar">
+            <form method="post" action="<?= $h($actionUrl) ?>">
+                <?= bitrix_sessid_post() ?>
+                <input type="hidden" name="action" value="clear">
+                <input class="adm-btn" type="submit" value="Очистить черновик">
+            </form>
+            <button class="adm-btn" type="button" id="lpp-select-ai">Выбрать нераспознанные</button>
+            <button class="adm-btn" type="button" id="lpp-unselect-ai">Снять выбор ИИ</button>
+        </div>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-results" id="lpp-draft-form">
             <?= bitrix_sessid_post() ?>
-            <input type="hidden" name="action" value="clear">
-            <input class="adm-btn" type="submit" value="Очистить черновик">
-        </form>
-        <table class="adm-list-table" style="width:100%;margin-top:14px">
-            <thead>
-            <tr class="adm-list-table-header">
-                <td>Товар</td>
-                <td style="width:20%">Текущий раздел</td>
-                <td style="width:16%">Категория</td>
-                <td style="width:14%">Основание</td>
-                <td style="width:15%">Исходные данные</td>
-                <td style="width:130px">Надёжность</td>
-                <td style="width:70px">ID</td>
-            </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($foundProducts as $productId => $found): ?>
-                <?php $product = (array)$found['product']; ?>
-                <?php $classification = (array)$found['classification']; ?>
-                <tr>
-                    <td>
-                        <a href="<?= $h($product['URL']) ?>" target="_blank" rel="noopener"><?= $h($product['NAME']) ?></a><br>
-                        <span class="lpp-muted"><?= $h(trim($product['BRAND'] . ' ' . $product['ARTICLE'])) ?></span>
-                    </td>
-                    <td><?= $h($found['section_path']) ?></td>
-                    <td><strong><?= $h($classification['category_name']) ?></strong></td>
-                    <td><?= $h($classification['matched_by']) ?></td>
-                    <td><?= $h($classification['input_mode']) ?></td>
-                    <td class="lpp-confidence--<?= $h($classification['confidence']) ?>"><?= $h($classification['confidence_label']) ?></td>
-                    <td><?= (int)$productId ?></td>
+            <div class="lpp-toolbar">
+                <button class="adm-btn adm-btn-green" type="submit" name="action" value="classify_ai"
+                        <?= ($aiApiKey === '' || $needsAi === 0) ? 'disabled' : '' ?>
+                        onclick="return confirm('Отправить выбранные товары во внешний API ИИ? Будет выполнено не более 10 запросов.')">
+                    Обработать ИИ выбранные (до 10)
+                </button>
+                <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки.</span>
+            </div>
+            <table class="adm-list-table" style="width:100%;margin-top:14px">
+                <thead>
+                <tr class="adm-list-table-header">
+                    <td style="width:35px"></td>
+                    <td>Товар</td>
+                    <td style="width:17%">Текущий раздел</td>
+                    <td style="width:22%">Категория</td>
+                    <td style="width:15%">Основание</td>
+                    <td style="width:13%">Исходные данные</td>
+                    <td style="width:130px">Надёжность</td>
+                    <td style="width:70px">ID</td>
                 </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($foundProducts as $productId => $found): ?>
+                    <?php $product = (array)$found['product']; ?>
+                    <?php $classification = (array)$found['classification']; ?>
+                    <tr>
+                        <td>
+                            <?php if (!empty($classification['needs_ai'])): ?>
+                                <input class="lpp-ai-checkbox" type="checkbox" name="ai_product_ids[]" value="<?= (int)$productId ?>">
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <a href="<?= $h($product['URL']) ?>" target="_blank" rel="noopener"><?= $h($product['NAME']) ?></a><br>
+                            <span class="lpp-muted"><?= $h(trim($product['BRAND'] . ' ' . $product['ARTICLE'])) ?></span>
+                        </td>
+                        <td><?= $h($found['section_path']) ?></td>
+                        <td>
+                            <input class="adm-input lpp-category-input" type="text" name="category_names[<?= (int)$productId ?>]"
+                                   value="<?= $h($classification['category_name']) ?>" list="lpp-category-names" maxlength="100" style="width:100%;min-width:180px">
+                            <button class="adm-btn" type="submit" name="action" value="update_category:<?= (int)$productId ?>" style="margin-top:5px">Сохранить категорию</button>
+                        </td>
+                        <td><?= $h($classification['matched_by']) ?></td>
+                        <td><?= $h($classification['input_mode']) ?></td>
+                        <td class="lpp-confidence--<?= $h($classification['confidence']) ?>"><?= $h($classification['confidence_label']) ?></td>
+                        <td><?= (int)$productId ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </form>
+        <datalist id="lpp-category-names">
+            <?php foreach ($classifier->getCategories() as $categoryName): ?>
+                <option value="<?= $h($categoryName) ?>">
             <?php endforeach; ?>
-            </tbody>
-        </table>
+        </datalist>
     </div>
 <?php endif; ?>
 
@@ -300,6 +491,32 @@ if ($successes) {
             checkboxes.forEach(function (checkbox) { checkbox.checked = false; });
         });
     }
+
+    var aiCheckboxes = Array.prototype.slice.call(document.querySelectorAll('.lpp-ai-checkbox'));
+    var selectAi = document.getElementById('lpp-select-ai');
+    var unselectAi = document.getElementById('lpp-unselect-ai');
+    if (selectAi) {
+        selectAi.addEventListener('click', function () {
+            aiCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 10; });
+        });
+    }
+    if (unselectAi) {
+        unselectAi.addEventListener('click', function () {
+            aiCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
+        });
+    }
+    document.querySelectorAll('.lpp-category-input').forEach(function (input) {
+        input.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter') {
+                return;
+            }
+            event.preventDefault();
+            var saveButton = input.closest('tr').querySelector('button[value^="update_category:"]');
+            if (saveButton) {
+                saveButton.click();
+            }
+        });
+    });
 })();
 </script>
 

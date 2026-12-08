@@ -3,10 +3,12 @@
 use Bitrix\Main\Loader;
 
 Loader::registerAutoLoadClasses('lider.sectionimages', [
+    'Lider\\SectionImages\\AiProductCategoryClassifier' => 'lib/AiProductCategoryClassifier.php',
     'Lider\\SectionImages\\BraveImageClient' => 'lib/BraveImageClient.php',
     'Lider\\SectionImages\\CandidateSelector' => 'lib/CandidateSelector.php',
     'Lider\\SectionImages\\CandidateStore' => 'lib/CandidateStore.php',
     'Lider\\SectionImages\\ImageDownloader' => 'lib/ImageDownloader.php',
+    'Lider\\SectionImages\\OpenAiCompatibleClient' => 'lib/OpenAiCompatibleClient.php',
     'Lider\\SectionImages\\PreviewStore' => 'lib/PreviewStore.php',
     'Lider\\SectionImages\\ProductCandidateSelector' => 'lib/ProductCandidateSelector.php',
     'Lider\\SectionImages\\ProductCategoryClassifier' => 'lib/ProductCategoryClassifier.php',
