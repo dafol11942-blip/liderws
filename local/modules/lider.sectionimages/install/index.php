@@ -12,8 +12,8 @@ class lider_sectionimages extends CModule
         $this->MODULE_ID = 'lider.sectionimages';
         $this->MODULE_VERSION = $arModuleVersion['VERSION'];
         $this->MODULE_VERSION_DATE = $arModuleVersion['VERSION_DATE'];
-        $this->MODULE_NAME = 'Изображения разделов и товаров каталога';
-        $this->MODULE_DESCRIPTION = 'Поиск изображений разделов и товаров через Brave Image Search с предпросмотром и сохранением в инфоблоки.';
+        $this->MODULE_NAME = 'Обработка карточек каталога';
+        $this->MODULE_DESCRIPTION = 'Поиск изображений, классификация товаров и подготовка свойств карточек с ручным подтверждением изменений.';
         $this->PARTNER_NAME = 'ЛИДЕР';
         $this->PARTNER_URI = 'https://liderws.ru';
     }

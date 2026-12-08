@@ -20,6 +20,7 @@ class CandidateStore
             'products-with-images' => 'product-candidates-with-images',
             'product-selection' => 'product-selection',
             'product-selection-with-images' => 'product-selection-with-images',
+            'product-categories' => 'product-categories',
         ];
         if (!isset($directories[$scope])) {
             throw new RuntimeException('Неизвестный тип результатов поиска.');

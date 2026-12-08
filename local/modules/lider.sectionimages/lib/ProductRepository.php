@@ -24,7 +24,7 @@ class ProductRepository
         if ($filter === null) {
             return [];
         }
-        $imageMode = ($criteria['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
+        $imageMode = $this->normalizeImageMode($criteria['image_mode'] ?? 'empty');
         $limit = max(1, min(100, $limit));
         $page = max(1, (int)($criteria['page'] ?? 1));
 
@@ -42,7 +42,8 @@ class ProductRepository
         while ($row = $res->Fetch()) {
             $id = (int)$row['ID'];
             $hasImage = (int)$row['PREVIEW_PICTURE'] > 0 || (int)$row['DETAIL_PICTURE'] > 0;
-            if (($imageMode === 'empty' && $hasImage) || ($imageMode === 'with_images' && !$hasImage)) {
+            if ($imageMode !== 'all'
+                && (($imageMode === 'empty' && $hasImage) || ($imageMode === 'with_images' && !$hasImage))) {
                 continue;
             }
             $result[$id] = $this->formatProduct($row);
@@ -68,7 +69,7 @@ class ProductRepository
         if ($branch !== '' && !isset($branches[$branch])) {
             return null;
         }
-        $imageMode = ($criteria['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
+        $imageMode = $this->normalizeImageMode($criteria['image_mode'] ?? 'empty');
         $filter = [
             'IBLOCK_ID' => $branch !== ''
                 ? (int)$branches[$branch]['id']
@@ -81,7 +82,7 @@ class ProductRepository
                 ['!PREVIEW_PICTURE' => false],
                 ['!DETAIL_PICTURE' => false],
             ];
-        } else {
+        } elseif ($imageMode === 'empty') {
             $filter['PREVIEW_PICTURE'] = false;
             $filter['DETAIL_PICTURE'] = false;
         }
@@ -145,6 +146,7 @@ class ProductRepository
             'IBLOCK_ID' => $iblockId,
             'NAME' => (string)$row['NAME'],
             'CODE' => (string)$row['CODE'],
+            'SECTION_ID' => (int)$row['IBLOCK_SECTION_ID'],
             'BRAND' => $brand,
             'ARTICLE' => $article,
             'BRANCH' => $branchName,
@@ -178,6 +180,31 @@ class ProductRepository
         }
 
         return $result;
+    }
+
+    public function getSectionPath(int $iblockId, int $sectionId): string
+    {
+        static $paths = [];
+        $key = $iblockId . ':' . $sectionId;
+        if (array_key_exists($key, $paths)) {
+            return $paths[$key];
+        }
+        if ($iblockId <= 0 || $sectionId <= 0) {
+            return $paths[$key] = '';
+        }
+
+        $names = [];
+        $res = \CIBlockSection::GetNavChain($iblockId, $sectionId);
+        while ($row = $res->Fetch()) {
+            $names[] = (string)$row['NAME'];
+        }
+
+        return $paths[$key] = implode(' / ', $names);
+    }
+
+    private function normalizeImageMode(string $imageMode): string
+    {
+        return in_array($imageMode, ['empty', 'with_images', 'all'], true) ? $imageMode : 'empty';
     }
 
     private function getBranches(): array

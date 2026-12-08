@@ -21,6 +21,10 @@ if (($_GET['entity'] ?? '') === 'products') {
     require __DIR__ . '/lider_productimages.php';
     return;
 }
+if (($_GET['entity'] ?? '') === 'properties') {
+    require __DIR__ . '/lider_productproperties.php';
+    return;
+}
 
 global $APPLICATION, $USER;
 if (!$USER->IsAdmin()) {

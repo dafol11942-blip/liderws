@@ -9,6 +9,7 @@ Loader::registerAutoLoadClasses('lider.sectionimages', [
     'Lider\\SectionImages\\ImageDownloader' => 'lib/ImageDownloader.php',
     'Lider\\SectionImages\\PreviewStore' => 'lib/PreviewStore.php',
     'Lider\\SectionImages\\ProductCandidateSelector' => 'lib/ProductCandidateSelector.php',
+    'Lider\\SectionImages\\ProductCategoryClassifier' => 'lib/ProductCategoryClassifier.php',
     'Lider\\SectionImages\\ProductImageService' => 'lib/ProductImageService.php',
     'Lider\\SectionImages\\ProductRepository' => 'lib/ProductRepository.php',
     'Lider\\SectionImages\\SectionRepository' => 'lib/SectionRepository.php',
