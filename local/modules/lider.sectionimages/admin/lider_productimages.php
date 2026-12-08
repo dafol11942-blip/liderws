@@ -44,6 +44,8 @@ $apiKey = $hasEnvironmentKey
     : trim((string)Option::get($moduleId, 'brave_api_key', ''));
 $candidateScope = $imageMode === 'with_images' ? 'products-with-images' : 'products';
 $candidateStore = new CandidateStore((int)$USER->GetID(), $candidateScope);
+$selectionScope = $imageMode === 'with_images' ? 'product-selection-with-images' : 'product-selection';
+$selectionStore = new CandidateStore((int)$USER->GetID(), $selectionScope);
 
 if (($_GET['action'] ?? '') === 'preview') {
     while (ob_get_level() > 0) {
@@ -98,7 +100,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
         $action = (string)($_POST['action'] ?? '');
-        if ($action === 'clear_candidates') {
+        if ($action === 'selection_add') {
+            $selectedIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['source_ids'] ?? [])))));
+            if (!$selectedIds) {
+                $errors[] = 'Отметьте товары на текущей странице для добавления в список.';
+            } else {
+                $added = 0;
+                $skipped = 0;
+                foreach ($selectedIds as $productId) {
+                    $product = $productsRepository->getProduct($productId, $imageMode);
+                    if (!$product) {
+                        $skipped++;
+                        continue;
+                    }
+                    $selectionStore->put($productId, [
+                        'product' => $product,
+                        'query_override' => trim((string)($_POST['query_overrides'][$productId] ?? '')),
+                    ]);
+                    $added++;
+                }
+                if ($added > 0) {
+                    $successes[] = 'В список для поиска добавлено товаров: ' . $added . '.';
+                }
+                if ($skipped > 0) {
+                    $errors[] = 'Не добавлены товары, которые больше не соответствуют выбранному режиму: ' . $skipped . '.';
+                }
+            }
+        } elseif ($action === 'selection_remove') {
+            $selectionStore->remove((int)($_POST['product_id'] ?? 0));
+            $successes[] = 'Товар удалён из списка для поиска.';
+        } elseif ($action === 'selection_clear') {
+            $selectionStore->clear();
+            $successes[] = 'Список для поиска очищен.';
+        } elseif ($action === 'clear_candidates') {
             $candidateStore->clear();
             $successes[] = 'Результаты подбора очищены.';
         } elseif ($action === 'search') {
@@ -170,6 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         try {
                             $service->assign($productId, $candidate, $imageMode);
                             $candidateStore->remove($productId);
+                            $selectionStore->remove($productId);
                             $successes[] = 'Изображение сохранено для товара «' . $found['product']['NAME'] . '».';
                         } catch (Throwable $e) {
                             $errors[] = 'Товар «' . $found['product']['NAME'] . '»: ' . $e->getMessage();
@@ -208,7 +243,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'errors' => $errors,
         'successes' => $successes,
     ];
-    LocalRedirect($actionUrl . ($candidateStore->all() ? '#lpi-results' : ''));
+    $selectionAction = in_array(
+        (string)($_POST['action'] ?? ''),
+        ['selection_add', 'selection_remove', 'selection_clear'],
+        true
+    );
+    $anchor = $selectionAction ? '#lpi-selection' : ($candidateStore->all() ? '#lpi-results' : '');
+    LocalRedirect($actionUrl . $anchor);
     exit;
 }
 
@@ -233,6 +274,7 @@ $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
     array_filter($criteria, static fn($value): bool => $value !== '')
 ));
 $products = $productsRepository->getProducts($criteria);
+$selectedProducts = $selectionStore->all();
 $foundProducts = [];
 foreach ($candidateStore->all() as $productId => $found) {
     if ($productsRepository->getProduct((int)$productId, $imageMode)) {
@@ -334,8 +376,6 @@ if ($successes) {
     <?php endif; ?>
 </div>
 
-<?php require __DIR__ . '/product_results_panel.php'; ?>
-
 <div class="lpi-panel">
     <h2><?= $imageMode === 'with_images' ? 'Товары с изображениями — поиск замены' : 'Товары без собственных изображений' ?> <span class="lpi-muted">(<?= count($products) ?> из <?= (int)$totalProducts ?>)</span></h2>
     <?php if ($pageCount > 1): ?>
@@ -352,20 +392,14 @@ if ($successes) {
     <?php if (!$products): ?>
         <p>По заданным условиям товары не найдены.</p>
     <?php else: ?>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpi-results" id="lpi-search-form" data-queue-url="/local/modules/lider.sectionimages/admin/product_queue.php?lang=<?= LANGUAGE_ID ?>" data-results-url="/local/modules/lider.sectionimages/admin/product_results.php?lang=<?= LANGUAGE_ID ?>&image_mode=<?= $imageMode ?>">
+        <form method="post" action="<?= $h($actionUrl) ?>#lpi-selection" id="lpi-source-form">
             <?= bitrix_sessid_post() ?>
-            <input type="hidden" name="action" value="search">
-            <input type="hidden" name="image_mode" value="<?= $imageMode ?>">
-            <div id="lpi-queue" style="display:none;margin:12px 0">
-                <strong id="lpi-queue-title">Подготовка очереди…</strong>
-                <progress id="lpi-queue-progress" value="0" max="100" style="display:block;width:100%;height:20px;margin:8px 0"></progress>
-                <div class="lpi-muted" id="lpi-queue-status"></div>
-            </div>
+            <input type="hidden" name="action" value="selection_add">
             <div class="lpi-toolbar">
-                <input class="adm-btn adm-btn-green" id="lpi-search-submit" type="submit" value="Найти для выбранных (до 50)" <?= $apiKey === '' ? 'disabled' : '' ?>>
-                <button class="adm-btn" type="button" id="lpi-select-first">Выбрать первые 50</button>
-                <button class="adm-btn" type="button" id="lpi-select-none">Снять выбор</button>
-                <span class="lpi-muted">Очередь обрабатывается партиями по 10 товаров.</span>
+                <input class="adm-btn adm-btn-green" type="submit" value="Добавить в список для поиска">
+                <button class="adm-btn" type="button" id="lpi-source-select-all">Выбрать все на странице</button>
+                <button class="adm-btn" type="button" id="lpi-source-select-none">Снять выбор</button>
+                <span class="lpi-muted">Добавление не расходует запросы Brave. Можно продолжить выбор на других страницах.</span>
             </div>
             <table class="adm-list-table" style="width:100%">
                 <thead>
@@ -385,7 +419,7 @@ if ($successes) {
                 <?php foreach ($products as $productId => $product): ?>
                     <?php $defaultQuery = (new ProductCandidateSelector())->buildQuery($product); ?>
                     <tr>
-                        <td><input class="lpi-product-checkbox" type="checkbox" name="product_ids[]" value="<?= (int)$productId ?>"></td>
+                        <td><input class="lpi-source-checkbox" type="checkbox" name="source_ids[]" value="<?= (int)$productId ?>"></td>
                         <td><a href="<?= $h($product['URL']) ?>" target="_blank" rel="noopener"><?= $h($product['NAME']) ?></a></td>
                         <?php if ($imageMode === 'with_images'): ?>
                             <td>
@@ -408,7 +442,10 @@ if ($successes) {
     <?php endif; ?>
 </div>
 
-<script src="/local/modules/lider.sectionimages/admin/product_images.js?v=2"></script>
+<?php require __DIR__ . '/product_selection_panel.php'; ?>
+<?php require __DIR__ . '/product_results_panel.php'; ?>
+
+<script src="/local/modules/lider.sectionimages/admin/product_images.js?v=3"></script>
 
 <?php
 require_once $_SERVER['DOCUMENT_ROOT'] . '/bitrix/modules/main/include/epilog_admin.php';

@@ -13,6 +13,20 @@
         });
     }
 
+    var sourceCheckboxes = Array.prototype.slice.call(document.querySelectorAll('.lpi-source-checkbox'));
+    var sourceAll = document.getElementById('lpi-source-select-all');
+    var sourceNone = document.getElementById('lpi-source-select-none');
+    if (sourceAll) {
+        sourceAll.addEventListener('click', function () {
+            sourceCheckboxes.forEach(function (checkbox) { checkbox.checked = true; });
+        });
+    }
+    if (sourceNone) {
+        sourceNone.addEventListener('click', function () {
+            sourceCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
+        });
+    }
+
     var searchForm = document.getElementById('lpi-search-form');
     var queueRunning = false;
     if (searchForm && window.fetch && window.URLSearchParams) {
