@@ -27,10 +27,11 @@ $criteria = [
     'search' => trim((string)($_GET['search'] ?? '')),
     'branch' => trim((string)($_GET['branch'] ?? '')),
     'image_mode' => $imageMode,
+    'page' => max(1, (int)($_GET['page'] ?? 1)),
 ];
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
     ['entity' => 'products', 'lang' => LANGUAGE_ID],
-    array_filter($criteria, static fn(string $value): bool => $value !== '')
+    array_filter($criteria, static fn($value): bool => $value !== '')
 ));
 $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $errors = [];
@@ -222,6 +223,15 @@ if (!empty($_SESSION[$sessionKey . '_QUEUE_ERRORS'])) {
     unset($_SESSION[$sessionKey . '_QUEUE_ERRORS']);
 }
 
+$totalProducts = $productsRepository->countProducts($criteria);
+$pageCount = max(1, (int)ceil($totalProducts / 100));
+if ($criteria['page'] > $pageCount) {
+    $criteria['page'] = $pageCount;
+}
+$actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
+    ['entity' => 'products', 'lang' => LANGUAGE_ID],
+    array_filter($criteria, static fn($value): bool => $value !== '')
+));
 $products = $productsRepository->getProducts($criteria);
 $foundProducts = [];
 foreach ($candidateStore->all() as $productId => $found) {
@@ -234,6 +244,13 @@ $branches = defined('CATALOG_BRANCHES') ? constant('CATALOG_BRANCHES') : [
     'inomarki' => ['id' => 56, 'name' => 'Иномарки'],
     'maslo' => ['id' => 57, 'name' => 'Масла и технические жидкости'],
 ];
+$buildPageUrl = static function (int $pageNumber) use ($APPLICATION, $criteria): string {
+    return $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
+        ['entity' => 'products', 'lang' => LANGUAGE_ID],
+        $criteria,
+        ['page' => $pageNumber]
+    ));
+};
 
 $APPLICATION->SetTitle('Изображения товаров каталога');
 require_once $_SERVER['DOCUMENT_ROOT'] . '/bitrix/modules/main/include/prolog_admin_after.php';
@@ -311,7 +328,7 @@ if ($successes) {
             <input class="adm-btn" type="submit" value="Показать товары">
         </div>
     </form>
-    <p class="lpi-muted">За один раз загружается не более 100 подходящих товаров. Используйте фильтр, чтобы сузить список.</p>
+    <p class="lpi-muted">Товары разбиты на страницы по 100. Всего в текущей выборке: <?= (int)$totalProducts ?>.</p>
     <?php if ($apiKey === ''): ?>
         <p><a href="lider_sectionimages.php?lang=<?= $h(LANGUAGE_ID) ?>">Задайте ключ Brave Search API в настройках модуля</a>.</p>
     <?php endif; ?>
@@ -320,7 +337,18 @@ if ($successes) {
 <?php require __DIR__ . '/product_results_panel.php'; ?>
 
 <div class="lpi-panel">
-    <h2><?= $imageMode === 'with_images' ? 'Товары с изображениями — поиск замены' : 'Товары без собственных изображений' ?> <span class="lpi-muted">(<?= count($products) ?>)</span></h2>
+    <h2><?= $imageMode === 'with_images' ? 'Товары с изображениями — поиск замены' : 'Товары без собственных изображений' ?> <span class="lpi-muted">(<?= count($products) ?> из <?= (int)$totalProducts ?>)</span></h2>
+    <?php if ($pageCount > 1): ?>
+        <div class="lpi-toolbar">
+            <?php if ($criteria['page'] > 1): ?>
+                <a class="adm-btn" href="<?= $h($buildPageUrl($criteria['page'] - 1)) ?>">Предыдущая страница</a>
+            <?php endif; ?>
+            <span>Страница <?= (int)$criteria['page'] ?> из <?= (int)$pageCount ?></span>
+            <?php if ($criteria['page'] < $pageCount): ?>
+                <a class="adm-btn" href="<?= $h($buildPageUrl($criteria['page'] + 1)) ?>">Следующая страница</a>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
     <?php if (!$products): ?>
         <p>По заданным условиям товары не найдены.</p>
     <?php else: ?>

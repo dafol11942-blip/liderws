@@ -20,10 +20,53 @@ class ProductRepository
 
     public function getProducts(array $criteria = [], int $limit = 100): array
     {
+        $filter = $this->buildFilter($criteria);
+        if ($filter === null) {
+            return [];
+        }
+        $imageMode = ($criteria['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
+        $limit = max(1, min(100, $limit));
+        $page = max(1, (int)($criteria['page'] ?? 1));
+
+        $result = [];
+        $res = CIBlockElement::GetList(
+            ['ID' => 'ASC'],
+            $filter,
+            false,
+            ['nPageSize' => $limit, 'iNumPage' => $page],
+            [
+                'ID', 'IBLOCK_ID', 'NAME', 'CODE', 'IBLOCK_SECTION_ID', 'DETAIL_PAGE_URL',
+                'PREVIEW_PICTURE', 'DETAIL_PICTURE', 'PROPERTY_CML2_ARTICLE', 'PROPERTY_CML2_MANUFACTURER',
+            ]
+        );
+        while ($row = $res->Fetch()) {
+            $id = (int)$row['ID'];
+            $hasImage = (int)$row['PREVIEW_PICTURE'] > 0 || (int)$row['DETAIL_PICTURE'] > 0;
+            if (($imageMode === 'empty' && $hasImage) || ($imageMode === 'with_images' && !$hasImage)) {
+                continue;
+            }
+            $result[$id] = $this->formatProduct($row);
+        }
+
+        return $result;
+    }
+
+    public function countProducts(array $criteria = []): int
+    {
+        $filter = $this->buildFilter($criteria);
+        if ($filter === null) {
+            return 0;
+        }
+
+        return (int)CIBlockElement::GetList([], $filter, []);
+    }
+
+    private function buildFilter(array $criteria): ?array
+    {
         $branch = trim((string)($criteria['branch'] ?? ''));
         $branches = $this->getBranches();
         if ($branch !== '' && !isset($branches[$branch])) {
-            return [];
+            return null;
         }
         $imageMode = ($criteria['image_mode'] ?? 'empty') === 'with_images' ? 'with_images' : 'empty';
         $filter = [
@@ -61,27 +104,7 @@ class ProductRepository
             $filter[] = $searchFilter;
         }
 
-        $result = [];
-        $res = CIBlockElement::GetList(
-            ['ID' => 'ASC'],
-            $filter,
-            false,
-            ['nTopCount' => max(1, min(100, $limit))],
-            [
-                'ID', 'IBLOCK_ID', 'NAME', 'CODE', 'IBLOCK_SECTION_ID', 'DETAIL_PAGE_URL',
-                'PREVIEW_PICTURE', 'DETAIL_PICTURE', 'PROPERTY_CML2_ARTICLE', 'PROPERTY_CML2_MANUFACTURER',
-            ]
-        );
-        while ($row = $res->Fetch()) {
-            $id = (int)$row['ID'];
-            $hasImage = (int)$row['PREVIEW_PICTURE'] > 0 || (int)$row['DETAIL_PICTURE'] > 0;
-            if (($imageMode === 'empty' && $hasImage) || ($imageMode === 'with_images' && !$hasImage)) {
-                continue;
-            }
-            $result[$id] = $this->formatProduct($row);
-        }
-
-        return $result;
+        return $filter;
     }
 
     public function getProduct(int $productId, string $imageMode = 'empty'): ?array
