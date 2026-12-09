@@ -1,0 +1,79 @@
+.lsi-panel,
+.lpi-panel,
+.lpp-panel {
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.lsi-panel .adm-list-table,
+.lpi-panel .adm-list-table,
+.lpp-panel .adm-list-table {
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
+    width: 100%;
+}
+
+.lsi-panel .adm-list-table tr,
+.lpi-panel .adm-list-table tr,
+.lpp-panel .adm-list-table tr {
+    height: auto !important;
+}
+
+.lsi-panel .adm-list-table td,
+.lpi-panel .adm-list-table td,
+.lpp-panel .adm-list-table td {
+    box-sizing: border-box;
+    height: auto !important;
+    padding: 10px 9px !important;
+    border-bottom: 1px solid #d7e0e8 !important;
+    line-height: 1.4 !important;
+    vertical-align: top !important;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+.lsi-panel .adm-list-table .adm-list-table-header td,
+.lpi-panel .adm-list-table .adm-list-table-header td,
+.lpp-panel .adm-list-table .adm-list-table-header td {
+    background: #eef3f6;
+    font-weight: 600;
+    white-space: normal;
+}
+
+.lsi-panel .adm-list-table tbody tr:nth-child(even),
+.lpi-panel .adm-list-table tbody tr:nth-child(even),
+.lpp-panel .adm-list-table tbody tr:nth-child(even) {
+    background: #f8fafb;
+}
+
+.lsi-panel .adm-list-table a,
+.lpi-panel .adm-list-table a,
+.lpp-panel .adm-list-table a {
+    overflow-wrap: anywhere;
+}
+
+.lsi-panel .adm-list-table input,
+.lpi-panel .adm-list-table input,
+.lpp-panel .adm-list-table input {
+    box-sizing: border-box;
+    max-width: 100%;
+}
+
+.lsi-panel .adm-list-table form,
+.lpi-panel .adm-list-table form,
+.lpp-panel .adm-list-table form {
+    margin: 0;
+}
+
+.lpp-toolbar form {
+    margin: 0;
+}
+
+@media (max-width: 1100px) {
+    .lsi-panel .adm-list-table,
+    .lpi-panel .adm-list-table,
+    .lpp-panel .adm-list-table {
+        min-width: 760px;
+    }
+}

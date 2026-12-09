@@ -210,6 +210,10 @@ if (isset($_SESSION[$sessionKey . '_FLASH'])) {
     $successes = array_merge($successes, (array)($flash['successes'] ?? []));
     unset($_SESSION[$sessionKey . '_FLASH']);
 }
+if (!empty($_SESSION[$sessionKey . '_QUEUE_ERRORS'])) {
+    $errors = array_merge($errors, (array)$_SESSION[$sessionKey . '_QUEUE_ERRORS']);
+    unset($_SESSION[$sessionKey . '_QUEUE_ERRORS']);
+}
 
 $totalProducts = $productsRepository->countProducts($criteria);
 $pageCount = max(1, (int)ceil($totalProducts / 100));
@@ -294,6 +298,7 @@ if ($successes) {
 .lpp-confidence--medium { color: #8a6500; }
 .lpp-confidence--review { color: #a33; }
 </style>
+<link rel="stylesheet" href="/local/modules/lider.sectionimages/admin/module.css?v=1.13.0">
 
 <div class="lpp-note">
     <strong>Этап 1 — только черновик категорий.</strong> Сначала применяются правила, затем выбранные нераспознанные товары можно отдельно передать ИИ.
@@ -354,12 +359,18 @@ if ($successes) {
             <button class="adm-btn" type="button" id="lpp-select-ai">Выбрать нераспознанные</button>
             <button class="adm-btn" type="button" id="lpp-unselect-ai">Снять выбор ИИ</button>
         </div>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpp-results" id="lpp-draft-form">
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-results" id="lpp-draft-form"
+              data-queue-url="/local/modules/lider.sectionimages/admin/property_queue.php?lang=<?= LANGUAGE_ID ?>"
+              data-request-delay="<?= (int)$aiRequestDelayMs ?>">
             <?= bitrix_sessid_post() ?>
+            <div id="lpp-ai-queue" style="display:none;margin:12px 0">
+                <strong id="lpp-ai-queue-title">Подготовка очереди…</strong>
+                <progress id="lpp-ai-queue-progress" value="0" max="100" style="display:block;width:100%;height:20px;margin:8px 0"></progress>
+                <div class="lpp-muted" id="lpp-ai-queue-status" aria-live="polite"></div>
+            </div>
             <div class="lpp-toolbar">
-                <button class="adm-btn adm-btn-green" type="submit" name="action" value="classify_ai"
-                        <?= ($aiApiKey === '' || $needsAi === 0) ? 'disabled' : '' ?>
-                        onclick="return confirm('Отправить выбранные товары во внешний API ИИ? Будет выполнено не более 10 запросов.')">
+                <button class="adm-btn adm-btn-green" id="lpp-ai-submit" type="submit" name="action" value="classify_ai"
+                        <?= ($aiApiKey === '' || $needsAi === 0) ? 'disabled' : '' ?>>
                     Обработать ИИ выбранные (до 10)
                 </button>
                 <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки. Текущая пауза между запросами: <?= (int)$aiRequestDelayMs ?> мс; при HTTP 429 выполняется повтор через 65 секунд.</span>
@@ -381,7 +392,7 @@ if ($successes) {
                 <?php foreach ($foundProducts as $productId => $found): ?>
                     <?php $product = (array)$found['product']; ?>
                     <?php $classification = (array)$found['classification']; ?>
-                    <tr>
+                    <tr data-product-row="<?= (int)$productId ?>">
                         <td>
                             <?php if (!empty($classification['needs_ai'])): ?>
                                 <input class="lpp-ai-checkbox" type="checkbox" name="ai_product_ids[]" value="<?= (int)$productId ?>">
@@ -397,9 +408,9 @@ if ($successes) {
                                    value="<?= $h($classification['category_name']) ?>" list="lpp-category-names" maxlength="100" style="width:100%;min-width:180px">
                             <button class="adm-btn" type="submit" name="action" value="update_category:<?= (int)$productId ?>" style="margin-top:5px">Сохранить категорию</button>
                         </td>
-                        <td><?= $h($classification['matched_by']) ?></td>
+                        <td data-role="matched-by"><?= $h($classification['matched_by']) ?></td>
                         <td><?= $h($classification['input_mode']) ?></td>
-                        <td class="lpp-confidence--<?= $h($classification['confidence']) ?>"><?= $h($classification['confidence_label']) ?></td>
+                        <td data-role="confidence" class="lpp-confidence--<?= $h($classification['confidence']) ?>"><?= $h($classification['confidence_label']) ?></td>
                         <td><?= (int)$productId ?></td>
                     </tr>
                 <?php endforeach; ?>
@@ -528,6 +539,142 @@ if ($successes) {
             }
         });
     });
+
+    var draftForm = document.getElementById('lpp-draft-form');
+    var aiSubmit = document.getElementById('lpp-ai-submit');
+    var aiQueueRunning = false;
+    if (draftForm && aiSubmit && window.fetch && window.URLSearchParams) {
+        aiSubmit.addEventListener('click', function (event) {
+            event.preventDefault();
+            if (aiQueueRunning) {
+                return;
+            }
+            var selected = aiCheckboxes.filter(function (checkbox) { return checkbox.checked; })
+                .map(function (checkbox) { return checkbox.value; });
+            var queue = document.getElementById('lpp-ai-queue');
+            var title = document.getElementById('lpp-ai-queue-title');
+            var status = document.getElementById('lpp-ai-queue-status');
+            var progress = document.getElementById('lpp-ai-queue-progress');
+            queue.style.display = 'block';
+            if (selected.length === 0 || selected.length > 10) {
+                title.textContent = selected.length === 0
+                    ? 'Выберите нераспознанные товары.'
+                    : 'За один запуск можно выбрать не более 10 товаров.';
+                status.textContent = '';
+                return;
+            }
+            if (!window.confirm('Отправить выбранные товары во внешний API ИИ?')) {
+                title.textContent = 'Запуск отменён';
+                status.textContent = '';
+                return;
+            }
+
+            var sessid = draftForm.querySelector('input[name="sessid"]').value;
+            var delay = Math.max(0, parseInt(draftForm.dataset.requestDelay || '1000', 10));
+            var completed = 0;
+            aiQueueRunning = true;
+            progress.max = selected.length;
+            progress.value = 0;
+            draftForm.querySelectorAll('button, input').forEach(function (control) { control.disabled = true; });
+            selectAi.disabled = true;
+            unselectAi.disabled = true;
+
+            var showReloadButton = function () {
+                if (status.querySelector('.lpp-reload-results')) {
+                    return;
+                }
+                var reload = document.createElement('button');
+                reload.type = 'button';
+                reload.className = 'adm-btn lpp-reload-results';
+                reload.style.marginLeft = '10px';
+                reload.textContent = 'Обновить черновик';
+                reload.addEventListener('click', function () { window.location.reload(); });
+                status.appendChild(reload);
+            };
+            var stopQueue = function (message) {
+                aiQueueRunning = false;
+                title.textContent = 'Очередь остановлена';
+                status.textContent = message + ' Уже обработанные товары сохранены. ';
+                draftForm.querySelectorAll('button, input').forEach(function (control) { control.disabled = false; });
+                selectAi.disabled = false;
+                unselectAi.disabled = false;
+                showReloadButton();
+            };
+            var updateRow = function (productId, classification) {
+                var row = draftForm.querySelector('tr[data-product-row="' + productId + '"]');
+                if (!row || !classification) {
+                    return;
+                }
+                var checkbox = row.querySelector('.lpp-ai-checkbox');
+                if (checkbox) {
+                    checkbox.closest('td').textContent = '';
+                }
+                var input = row.querySelector('.lpp-category-input');
+                input.value = classification.category_name || '';
+                row.querySelector('[data-role="matched-by"]').textContent = classification.matched_by || 'ИИ';
+                var confidence = row.querySelector('[data-role="confidence"]');
+                confidence.textContent = classification.confidence_label || 'ИИ';
+                confidence.className = 'lpp-confidence--' + (classification.confidence || 'review');
+            };
+            var runNext = function (index) {
+                if (index >= selected.length) {
+                    title.textContent = 'Очередь завершена';
+                    status.textContent = 'Обработано товаров: ' + completed + '. Обновляем черновик…';
+                    progress.value = completed;
+                    window.setTimeout(function () { window.location.reload(); }, 1000);
+                    return;
+                }
+                var productId = selected[index];
+                title.textContent = 'Обработано ' + completed + ' из ' + selected.length;
+                status.textContent = 'Товар #' + productId + ': ожидаем ответ ИИ. Не закрывайте страницу.';
+                var body = new URLSearchParams();
+                body.append('action', 'classify_ai');
+                body.append('product_id', productId);
+                body.append('sessid', sessid);
+                fetch(draftForm.dataset.queueUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: body.toString()
+                }).then(function (response) {
+                    return response.text().then(function (text) {
+                        var data;
+                        try {
+                            data = JSON.parse(text.replace(/^\uFEFF/, '').trim());
+                        } catch (e) {
+                            var details = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+                            throw new Error('HTTP ' + response.status + '. Некорректный ответ' + (details ? ': ' + details : '.'));
+                        }
+                        if (!response.ok || !data.success) {
+                            var message = data.errors && data.errors.length ? data.errors.join(' ') : 'Товар не обработан.';
+                            throw new Error('HTTP ' + response.status + ': ' + message);
+                        }
+                        return data;
+                    });
+                }).then(function (data) {
+                    completed++;
+                    progress.value = completed;
+                    if (data.classification) {
+                        updateRow(productId, data.classification);
+                    }
+                    if (data.errors && data.errors.length) {
+                        status.textContent = data.errors.join(' ');
+                    }
+                    if (data.fatal) {
+                        stopQueue((data.errors || []).join(' '));
+                        return;
+                    }
+                    window.setTimeout(function () { runNext(index + 1); }, delay);
+                }).catch(function (error) {
+                    stopQueue(error.message || 'Ошибка соединения.');
+                });
+            };
+            runNext(0);
+        });
+    }
 })();
 </script>
 

@@ -291,6 +291,7 @@ if ($successes) {
 .lsi-note { padding: 10px 12px; background: #fff8db; border-left: 3px solid #e5b943; margin-bottom: 14px; }
 @media (max-width: 700px) { .lsi-section-grid { grid-template-columns: 1fr; } }
 </style>
+<link rel="stylesheet" href="/local/modules/lider.sectionimages/admin/module.css?v=1.13.0">
 
 <div class="lsi-panel">
     <h2>Настройка Brave Image Search</h2>
