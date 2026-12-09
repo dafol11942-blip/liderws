@@ -64,7 +64,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_bitrix_sessid()) {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
-        if ($action === 'bulk_apply_values') {
+        if ($action === 'save_categories') {
+            $categoryNames = (array)($_POST['category_names'] ?? []);
+            if (count($categoryNames) > 50) {
+                $errors[] = 'За один запуск можно сохранить не более 50 категорий товаров.';
+            } else {
+                $saved = 0;
+                foreach ($candidateStore->all() as $productId => $found) {
+                    if (!array_key_exists($productId, $categoryNames)) {
+                        continue;
+                    }
+                    $categoryName = $categoryNames[$productId];
+                    if (!is_string($categoryName)) {
+                        $errors[] = 'Товар #' . $productId . ': некорректное название категории.';
+                        continue;
+                    }
+                    if (trim($categoryName) === (string)$found['classification']['category_name']) {
+                        continue;
+                    }
+                    try {
+                        $found['classification'] = $classifier->classifyManually($categoryName, (array)$found['product']);
+                        $found['updated_at'] = date('c');
+                        $candidateStore->put((int)$productId, $found);
+                        $saved++;
+                    } catch (Throwable $e) {
+                        $errors[] = 'Товар «' . $found['product']['NAME'] . '»: ' . $e->getMessage();
+                    }
+                }
+                $successes[] = 'Исправлено категорий в черновике: ' . $saved . '. Товары и разделы не изменены.';
+            }
+        } elseif ($action === 'bulk_apply_values') {
             $categoryId = (string)($_POST['category_id'] ?? '');
             $productIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['apply_product_ids'] ?? [])))));
             if (!$productIds) {
@@ -175,8 +204,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ))));
             if (!$categoryIds) {
                 $errors[] = 'Выберите хотя бы один шаблон для применения.';
-            } elseif (count($categoryIds) > 3) {
-                $errors[] = 'За один запуск можно применить не более 3 шаблонов.';
+            } elseif (count($categoryIds) > 50) {
+                $errors[] = 'За один запуск можно применить не более 50 шаблонов.';
             } else {
                 @set_time_limit(300);
                 $applier = new PropertySchemaApplier();
@@ -322,8 +351,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errors[] = 'Сначала укажите API-ключ ИИ в настройках.';
             } elseif (!$selectedIds) {
                 $errors[] = 'Выберите нераспознанные товары для обработки ИИ.';
-            } elseif (count($selectedIds) > 10) {
-                $errors[] = 'За один запуск ИИ можно обработать не более 10 товаров.';
+            } elseif (count($selectedIds) > 50) {
+                $errors[] = 'За один запуск ИИ можно обработать не более 50 товаров.';
             } else {
                 @set_time_limit(1200);
                 try {
@@ -588,7 +617,7 @@ if ($successes) {
 <?php if ($activeTab === 'settings'): ?>
 <div class="lpp-panel">
     <h2>Настройки ИИ</h2>
-    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 10 за запуск. Для Kimi Tier 0 рекомендуется пауза 21000 мс, для Tier 1 — 1000 мс.</p>
+    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 50 за запуск. Для Kimi Tier 0 рекомендуется пауза 21000 мс, для Tier 1 — 1000 мс.</p>
     <form method="post" action="<?= $h($actionUrl) ?>">
         <?= bitrix_sessid_post() ?>
         <input type="hidden" name="action" value="save_ai_settings">
@@ -652,9 +681,10 @@ if ($successes) {
                 <div class="lpp-muted" id="lpp-ai-queue-status" aria-live="polite"></div>
             </div>
             <div class="lpp-toolbar">
+                <button class="adm-btn" type="submit" name="action" value="save_categories">Сохранить исправленные категории</button>
                 <button class="adm-btn adm-btn-green" id="lpp-ai-submit" type="submit" name="action" value="classify_ai"
                         <?= ($aiApiKey === '' || $needsAi === 0) ? 'disabled' : '' ?>>
-                    Обработать ИИ выбранные (до 10)
+                    Обработать ИИ выбранные (до 50)
                 </button>
                 <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки. Текущая пауза между запросами: <?= (int)$aiRequestDelayMs ?> мс; при HTTP 429 выполняется повтор через 65 секунд.</span>
             </div>
@@ -726,8 +756,8 @@ if ($successes) {
                 <div class="lpp-muted" id="lpp-schema-queue-status" aria-live="polite"></div>
             </div>
             <div class="lpp-toolbar">
-                <button class="adm-btn adm-btn-green" id="lpp-schema-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать шаблоны (до 5 категорий)</button>
-                <button class="adm-btn" id="lpp-schema-select-first" type="button">Выбрать первые 5</button>
+                <button class="adm-btn adm-btn-green" id="lpp-schema-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать шаблоны (до 50 категорий)</button>
+                <button class="adm-btn" id="lpp-schema-select-first" type="button">Выбрать первые 50</button>
                 <button class="adm-btn" id="lpp-schema-select-none" type="button">Снять выбор</button>
             </div>
             <div class="lpp-stats">
@@ -748,7 +778,7 @@ if ($successes) {
 <?php if ($propertySchemas): ?>
     <div class="lpp-panel" id="lpp-apply-schemas">
         <h2>Создание свойств в инфоблоках</h2>
-        <p class="lpp-muted">Выбранные шаблоны будут применены к инфоблокам товаров категории. Новые свойства и варианты списков будут созданы, существующие не изменятся. Значения товаров не заполняются. За запуск доступно до 3 шаблонов.</p>
+        <p class="lpp-muted">Выбранные шаблоны будут применены к инфоблокам товаров категории. Новые свойства и варианты списков будут созданы, существующие не изменятся. Значения товаров не заполняются. За запуск доступно до 50 шаблонов.</p>
         <form method="post" action="<?= $h($actionUrl) ?>#lpp-apply-schemas" id="lpp-apply-form"
               onsubmit="return confirm('Создать отсутствующие свойства и привязки по выбранным шаблонам? Это действие изменит структуру инфоблоков, но не значения товаров.')">
             <?= bitrix_sessid_post() ?>
@@ -1125,7 +1155,7 @@ if ($successes) {
     var unselectAi = document.getElementById('lpp-unselect-ai');
     if (selectAi) {
         selectAi.addEventListener('click', function () {
-            aiCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 10; });
+            aiCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
         });
     }
     if (unselectAi) {
@@ -1162,10 +1192,10 @@ if ($successes) {
             var status = document.getElementById('lpp-ai-queue-status');
             var progress = document.getElementById('lpp-ai-queue-progress');
             queue.style.display = 'block';
-            if (selected.length === 0 || selected.length > 10) {
+            if (selected.length === 0 || selected.length > 50) {
                 title.textContent = selected.length === 0
                     ? 'Выберите нераспознанные товары.'
-                    : 'За один запуск можно выбрать не более 10 товаров.';
+                    : 'За один запуск можно выбрать не более 50 товаров.';
                 status.textContent = '';
                 return;
             }
@@ -1303,7 +1333,7 @@ if ($successes) {
         var schemaSelectFirst = document.getElementById('lpp-schema-select-first');
         var schemaSelectNone = document.getElementById('lpp-schema-select-none');
         schemaSelectFirst.addEventListener('click', function () {
-            schemaCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 5; });
+            schemaCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
         });
         schemaSelectNone.addEventListener('click', function () {
             schemaCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
@@ -1320,10 +1350,10 @@ if ($successes) {
             var status = document.getElementById('lpp-schema-queue-status');
             var progress = document.getElementById('lpp-schema-queue-progress');
             queue.style.display = 'block';
-            if (selected.length === 0 || selected.length > 5) {
+            if (selected.length === 0 || selected.length > 50) {
                 title.textContent = selected.length === 0
                     ? 'Выберите хотя бы одну категорию.'
-                    : 'За один запуск можно выбрать не более 5 категорий.';
+                    : 'За один запуск можно выбрать не более 50 категорий.';
                 status.textContent = '';
                 return;
             }
