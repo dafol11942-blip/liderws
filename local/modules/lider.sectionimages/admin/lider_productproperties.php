@@ -1571,17 +1571,28 @@ if ($successes) {
                 valueForm.querySelectorAll('button, input, select').forEach(function (control) { control.disabled = false; });
                 showReload();
             };
-            var runNextValue = function (index) {
+            var queueErrors = [];
+            var runNextValue = function (index, attempt) {
+                attempt = attempt || 1;
                 if (index >= selected.length) {
-                    title.textContent = 'Генерация завершена';
-                    status.textContent = 'Обработано товаров: ' + completed + '. Обновляем черновики…';
                     progress.value = completed;
-                    window.setTimeout(function () { window.location.reload(); }, 1000);
+                    if (queueErrors.length > 0) {
+                        valueQueueRunning = false;
+                        title.textContent = 'Генерация завершена с ошибками';
+                        status.textContent = 'Обработано: ' + completed + '; ошибок: ' + queueErrors.length + '. '
+                            + queueErrors.slice(-3).join(' ') + ' Уже созданные черновики сохранены. ';
+                        valueForm.querySelectorAll('button, input, select').forEach(function (control) { control.disabled = false; });
+                        showReload();
+                    } else {
+                        title.textContent = 'Генерация завершена';
+                        status.textContent = 'Обработано товаров: ' + completed + '. Обновляем черновики…';
+                        window.setTimeout(function () { window.location.reload(); }, 1000);
+                    }
                     return;
                 }
                 var productId = selected[index];
                 title.textContent = 'Обработано ' + completed + ' из ' + selected.length;
-                status.textContent = 'Товар #' + productId + ': извлекаем значения свойств.';
+                status.textContent = 'Товар #' + productId + ': извлекаем значения свойств. Попытка ' + attempt + ' из 3.';
                 var body = new URLSearchParams();
                 body.append('action', 'generate_values');
                 body.append('category_id', categoryId);
@@ -1617,16 +1628,29 @@ if ($successes) {
                     if (row) {
                         row.querySelector('[data-value-draft-status]').textContent = 'Предложено: ' + (data.proposed || 0);
                     }
+                    if (data.errors && data.errors.length) {
+                        queueErrors = queueErrors.concat(data.errors);
+                    }
                     if (data.fatal) {
                         stopQueue((data.errors || []).join(' '));
                         return;
                     }
-                    window.setTimeout(function () { runNextValue(index + 1); }, delay);
+                    window.setTimeout(function () { runNextValue(index + 1, 1); }, delay);
                 }).catch(function (error) {
-                    stopQueue(error.message || 'Ошибка соединения.');
+                    if (attempt < 3) {
+                        status.textContent = 'Товар #' + productId + ': ' + (error.message || 'Ошибка соединения')
+                            + ' Повтор через 5 секунд…';
+                        window.setTimeout(function () { runNextValue(index, attempt + 1); }, 5000);
+                        return;
+                    }
+                    completed++;
+                    progress.value = completed;
+                    queueErrors.push('Товар #' + productId + ': ' + (error.message || 'Ошибка соединения.'));
+                    status.textContent = 'Товар #' + productId + ' пропущен после 3 попыток. Продолжаем очередь.';
+                    window.setTimeout(function () { runNextValue(index + 1, 1); }, delay);
                 });
             };
-            runNextValue(0);
+            runNextValue(0, 1);
         });
     }
 
