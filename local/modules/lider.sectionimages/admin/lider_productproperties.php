@@ -1053,6 +1053,7 @@ if ($successes) {
         </form>
     <?php endif; ?>
 </div>
+<?php endif; ?>
 
 <?php if ($activeTab === 'publish'): ?>
 <div class="lpp-panel" id="lpp-publish">
