@@ -7,6 +7,7 @@ use Lider\SectionImages\OpenAiCompatibleClient;
 use Lider\SectionImages\ProductCategoryClassifier;
 use Lider\SectionImages\ProductRepository;
 use Lider\SectionImages\PropertyRepository;
+use Lider\SectionImages\PropertySchemaApplier;
 use Lider\SectionImages\PropertySchemaGenerator;
 
 global $APPLICATION, $USER;
@@ -59,7 +60,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_bitrix_sessid()) {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
-        if ($action === 'save_schema') {
+        if ($action === 'apply_schemas') {
+            $categoryIds = array_values(array_unique(array_filter(array_map(
+                static fn($value): string => (string)$value,
+                (array)($_POST['apply_category_ids'] ?? [])
+            ))));
+            if (!$categoryIds) {
+                $errors[] = 'Выберите хотя бы один шаблон для применения.';
+            } elseif (count($categoryIds) > 3) {
+                $errors[] = 'За один запуск можно применить не более 3 шаблонов.';
+            } else {
+                @set_time_limit(300);
+                $applier = new PropertySchemaApplier();
+                foreach ($categoryIds as $categoryId) {
+                    $schema = preg_match('/^[a-zA-Z0-9_-]{1,100}$/', $categoryId)
+                        ? $schemaStore->getByKey($categoryId)
+                        : null;
+                    if (!$schema) {
+                        $errors[] = 'Шаблон категории с ключом ' . $categoryId . ' не найден.';
+                        continue;
+                    }
+                    $categoryProducts = [];
+                    foreach ($candidateStore->all() as $found) {
+                        if ((string)($found['classification']['category_id'] ?? '') === $categoryId) {
+                            $categoryProducts[] = (array)$found['product'];
+                        }
+                    }
+                    try {
+                        $report = $applier->apply($schema, $categoryProducts, (int)$USER->GetID());
+                        $schema['last_apply_report'] = $report;
+                        $schemaStore->putByKey($categoryId, $schema);
+                        $successes[] = 'Категория «' . $schema['category_name'] . '»: создано '
+                            . count($report['created']) . ', уже существует ' . count($report['existing'])
+                            . ', привязок ' . count($report['linked']) . ', ошибок ' . count($report['errors']) . '.';
+                        $errors = array_merge($errors, $report['errors']);
+                    } catch (Throwable $e) {
+                        $errors[] = 'Категория «' . $schema['category_name'] . '»: ' . $e->getMessage();
+                    }
+                }
+            }
+        } elseif ($action === 'save_schema') {
             $categoryId = (string)($_POST['category_id'] ?? '');
             $schema = preg_match('/^[a-zA-Z0-9_-]{1,100}$/', $categoryId)
                 ? $schemaStore->getByKey($categoryId)
@@ -570,13 +610,53 @@ if ($successes) {
     <?php endif; ?>
 </div>
 
+<?php if ($propertySchemas): ?>
+    <div class="lpp-panel" id="lpp-apply-schemas">
+        <h2>Создание свойств в инфоблоках</h2>
+        <p class="lpp-muted">Выбранные шаблоны будут применены к инфоблокам товаров категории. Новые свойства и варианты списков будут созданы, существующие не изменятся. Значения товаров не заполняются. За запуск доступно до 3 шаблонов.</p>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-apply-schemas" id="lpp-apply-form"
+              onsubmit="return confirm('Создать отсутствующие свойства и привязки по выбранным шаблонам? Это действие изменит структуру инфоблоков, но не значения товаров.')">
+            <?= bitrix_sessid_post() ?>
+            <input type="hidden" name="action" value="apply_schemas">
+            <div class="lpp-stats">
+                <?php foreach ($propertySchemas as $categoryId => $schema): ?>
+                    <label class="lpp-stat">
+                        <input type="checkbox" name="apply_category_ids[]" value="<?= $h($categoryId) ?>" <?= empty($schema['properties']) ? 'disabled' : '' ?>>
+                        <?= $h($schema['category_name']) ?> (<?= count($schema['properties']) ?>)
+                        <?php if (!empty($schema['last_apply_report']['applied_at'])): ?>
+                            <span class="lpp-muted">· уже применялся</span>
+                        <?php endif; ?>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+            <input class="adm-btn adm-btn-green" type="submit" value="Создать выбранные свойства" <?= !array_filter($propertySchemas, static fn(array $schema): bool => !empty($schema['properties'])) ? 'disabled' : '' ?>>
+        </form>
+    </div>
+<?php endif; ?>
+
 <?php foreach ($propertySchemas as $categoryId => $schema): ?>
     <div class="lpp-panel lpp-schema-card">
         <h2>Шаблон: <?= $h($schema['category_name']) ?> <span class="lpp-muted">(<?= count($schema['properties']) ?>)</span></h2>
         <p class="lpp-muted">
             Черновик<?= !empty($schema['edited_manually']) ? ', отредактирован вручную' : ' сформирован ИИ' ?>.
-            Совпадения с существующими свойствами показаны справа; создание в инфоблоках не выполняется.
+            Совпадения с существующими свойствами показаны справа. Создание выполняется только через отдельную форму выше.
         </p>
+        <?php if (!empty($schema['last_apply_report'])): ?>
+            <?php $applyReport = $schema['last_apply_report']; ?>
+            <details style="margin-bottom:14px">
+                <summary>Отчёт применения: создано <?= count($applyReport['created']) ?>, существует <?= count($applyReport['existing']) ?>, привязок <?= count($applyReport['linked']) ?>, ошибок <?= count($applyReport['errors']) ?></summary>
+                <?php foreach (['created' => 'Созданные свойства', 'existing' => 'Уже существующие свойства', 'linked' => 'Новые привязки', 'errors' => 'Ошибки'] as $reportKey => $reportTitle): ?>
+                    <?php if ($applyReport[$reportKey]): ?>
+                        <h3><?= $h($reportTitle) ?></h3>
+                        <ul<?= $reportKey === 'errors' ? ' style="color:#a33"' : '' ?>>
+                            <?php foreach ($applyReport[$reportKey] as $reportLine): ?>
+                                <li><?= $h($reportLine) ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </details>
+        <?php endif; ?>
         <form method="post" action="<?= $h($actionUrl) ?>#lpp-schemas" class="lpp-schema-editor" data-next-index="<?= count($schema['properties']) ?>">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="save_schema">

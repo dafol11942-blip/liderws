@@ -15,6 +15,7 @@ Loader::registerAutoLoadClasses('lider.sectionimages', [
     'Lider\\SectionImages\\ProductImageService' => 'lib/ProductImageService.php',
     'Lider\\SectionImages\\ProductRepository' => 'lib/ProductRepository.php',
     'Lider\\SectionImages\\PropertyRepository' => 'lib/PropertyRepository.php',
+    'Lider\\SectionImages\\PropertySchemaApplier' => 'lib/PropertySchemaApplier.php',
     'Lider\\SectionImages\\PropertySchemaGenerator' => 'lib/PropertySchemaGenerator.php',
     'Lider\\SectionImages\\SectionRepository' => 'lib/SectionRepository.php',
     'Lider\\SectionImages\\SectionImageService' => 'lib/SectionImageService.php',
