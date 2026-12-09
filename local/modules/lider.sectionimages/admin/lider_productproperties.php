@@ -17,7 +17,7 @@ global $APPLICATION, $USER;
 $imageMode = 'all';
 $sessionKey = 'LIDER_PRODUCT_CLASSIFICATION';
 $activeTab = (string)($_GET['tab'] ?? 'classification');
-if (!in_array($activeTab, ['products', 'classification', 'schemas', 'values', 'settings'], true)) {
+if (!in_array($activeTab, ['products', 'classification', 'schemas', 'values', 'publish', 'settings'], true)) {
     $activeTab = 'classification';
 }
 $criteria = [
@@ -438,7 +438,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirectTab = match (true) {
         $action === 'classify' => 'classification',
         $action === 'save_ai_settings' => 'settings',
-        in_array($action, ['save_values', 'apply_values', 'delete_values', 'clear_values', 'bulk_apply_values'], true) => 'values',
+        in_array($action, ['save_values', 'apply_values', 'delete_values', 'bulk_apply_values'], true) => 'publish',
+        $action === 'clear_values' => 'values',
         $action === 'save_schema' || str_starts_with($action, 'delete_schema:') => 'schemas',
         default => $activeTab,
     };
@@ -448,7 +449,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ));
     $redirectAnchor = $redirectTab === 'classification' && $candidateStore->all()
         ? '#lpp-results'
-        : ($redirectTab === 'schemas' ? '#lpp-schemas' : ($redirectTab === 'values' ? '#lpp-values' : ''));
+        : ($redirectTab === 'schemas' ? '#lpp-schemas' : ($redirectTab === 'values' ? '#lpp-values' : ($redirectTab === 'publish' ? '#lpp-publish' : '')));
     LocalRedirect($redirectUrl . $redirectAnchor);
     exit;
 }
@@ -590,6 +591,10 @@ if ($criteria['value_status'] !== 'all') {
         return $criteria['value_status'] === 'applied' ? $applied : !$applied;
     });
 }
+$publishProducts = array_filter(
+    $valueProducts,
+    static fn(array $product): bool => isset($valueDrafts[(int)$product['ID']])
+);
 
 $branches = defined('CATALOG_BRANCHES') ? constant('CATALOG_BRANCHES') : [
     'vaz' => ['id' => 55, 'name' => 'ВАЗ'],
@@ -608,7 +613,7 @@ $buildTabUrl = static function (string $tab) use ($APPLICATION, $criteria, $valu
         ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $tab],
         array_filter($criteria, static fn($value): bool => $value !== '')
     );
-    if ($tab === 'values' && $valueCategoryId !== '') {
+    if (in_array($tab, ['values', 'publish'], true) && $valueCategoryId !== '') {
         $parameters['value_category'] = $valueCategoryId;
     }
 
@@ -655,7 +660,7 @@ if ($successes) {
 <link rel="stylesheet" href="/local/modules/lider.sectionimages/admin/module.css?v=1.13.0">
 
 <div class="lpp-tabs">
-    <?php foreach (['products' => 'Товары', 'classification' => '1. Категории', 'schemas' => '2. Свойства', 'values' => '3. Значения', 'settings' => 'Настройки'] as $tab => $label): ?>
+    <?php foreach (['products' => 'Товары', 'classification' => '1. Категории', 'schemas' => '2. Свойства', 'values' => '3. Генерация', 'publish' => '4. Публикация', 'settings' => 'Настройки'] as $tab => $label): ?>
         <a class="lpp-tab<?= $activeTab === $tab ? ' lpp-tab--active' : '' ?>" href="<?= $h($buildTabUrl($tab)) ?>" <?= $activeTab === $tab ? 'aria-current="page"' : '' ?>><?= $h($label) ?></a>
     <?php endforeach; ?>
 </div>
@@ -975,7 +980,7 @@ if ($successes) {
 
 <?php if ($activeTab === 'values'): ?>
 <div class="lpp-panel" id="lpp-values">
-    <h2>Этап 3 — значения свойств</h2>
+    <h2>Этап 3 — генерация значений</h2>
     <p class="lpp-muted">Сначала применяются правила, затем недостающие характеристики ищутся через Brave по бренду, артикулу и наименованию и передаются Kimi вместе со ссылками. Существующие значения не перезаписываются. Запись выполняется отдельной кнопкой после проверки.</p>
     <?php if (!$appliedSchemas): ?>
         <p>Сначала сформируйте и примените хотя бы один шаблон на вкладке «2. Свойства».</p>
@@ -1046,12 +1051,39 @@ if ($successes) {
             <input type="hidden" name="category_id" value="<?= $h($valueCategoryId) ?>">
             <input class="adm-btn" type="submit" value="Очистить черновики категории">
         </form>
-        <?php $bulkDraftCount = 0; ?>
-        <?php foreach ($valueProducts as $productId => $product): ?>
-            <?php if (!empty($valueDrafts[$productId]) && array_filter($valueDrafts[$productId]['properties'], static fn(array $property): bool => !empty($property['selected']))) $bulkDraftCount++; ?>
-        <?php endforeach; ?>
-        <?php if ($criteria['value_status'] === 'pending'): ?>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" id="lpp-bulk-apply-form"
+    <?php endif; ?>
+</div>
+
+<?php if ($activeTab === 'publish'): ?>
+<div class="lpp-panel" id="lpp-publish">
+    <h2>Этап 4 — публикация значений</h2>
+    <p class="lpp-muted">Здесь находятся только сформированные черновики. Выберите все или отдельные карточки и запишите значения одной операцией. Успешно записанные позиции исчезают из режима «К записи».</p>
+    <form method="get" action="<?= $h($APPLICATION->GetCurPage()) ?>">
+        <input type="hidden" name="entity" value="properties">
+        <input type="hidden" name="lang" value="<?= $h(LANGUAGE_ID) ?>">
+        <input type="hidden" name="tab" value="publish">
+        <div class="lpp-toolbar">
+            <label for="lpp-publish-category">Категория</label>
+            <select class="adm-input" id="lpp-publish-category" name="value_category" onchange="this.form.submit()">
+                <?php foreach ($appliedSchemas as $categoryId => $schema): ?>
+                    <option value="<?= $h($categoryId) ?>" <?= $valueCategoryId === $categoryId ? 'selected' : '' ?>><?= $h($schema['category_name']) ?></option>
+                <?php endforeach; ?>
+            </select>
+            <label for="lpp-publish-status">Показать</label>
+            <select class="adm-input" id="lpp-publish-status" name="value_status" onchange="this.form.submit()">
+                <option value="pending" <?= $criteria['value_status'] === 'pending' ? 'selected' : '' ?>>К записи</option>
+                <option value="applied" <?= $criteria['value_status'] === 'applied' ? 'selected' : '' ?>>Записанные</option>
+                <option value="all" <?= $criteria['value_status'] === 'all' ? 'selected' : '' ?>>Все черновики</option>
+            </select>
+            <noscript><input class="adm-btn" type="submit" value="Показать"></noscript>
+        </div>
+    </form>
+    <?php $bulkDraftCount = 0; ?>
+    <?php foreach ($publishProducts as $productId => $product): ?>
+        <?php if (array_filter($valueDrafts[$productId]['properties'], static fn(array $property): bool => !empty($property['selected']))) $bulkDraftCount++; ?>
+    <?php endforeach; ?>
+    <?php if ($criteria['value_status'] === 'pending'): ?>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-publish" id="lpp-bulk-apply-form"
               onsubmit="return confirm('Записать значения из выбранных черновиков? Уже заполненные свойства будут пропущены.')">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="bulk_apply_values">
@@ -1063,11 +1095,10 @@ if ($successes) {
                 <span class="lpp-muted">Готовых к записи: <?= $bulkDraftCount ?>. До 50 за запуск. Сначала сохраните ручные правки в отдельных черновиках.</span>
             </div>
         </form>
-        <?php endif; ?>
     <?php endif; ?>
 </div>
 
-<?php foreach ($valueProducts as $productId => $product): ?>
+<?php foreach ($publishProducts as $productId => $product): ?>
     <?php if (empty($valueDrafts[$productId])) continue; ?>
     <?php $draft = $valueDrafts[$productId]; ?>
     <?php $selectedCount = count(array_filter($draft['properties'], static fn(array $property): bool => !empty($property['selected']))); ?>
@@ -1077,7 +1108,7 @@ if ($successes) {
                    form="lpp-bulk-apply-form" <?= $selectedCount === 0 ? 'disabled' : '' ?> title="Выбрать для массовой записи">
             <?= $h($product['NAME']) ?> <span class="lpp-muted">(#<?= (int)$productId ?>)</span>
         </h2>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values">
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-publish">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="save_values">
             <input type="hidden" name="product_id" value="<?= (int)$productId ?>">
@@ -1119,14 +1150,14 @@ if ($successes) {
                 <span class="lpp-muted">Выбрано для записи: <?= $selectedCount ?>. Множественные значения указывайте с новой строки.</span>
             </div>
         </form>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" onsubmit="return confirm('Записать выбранные значения в карточку товара? Уже заполненные свойства будут пропущены.')">
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-publish" onsubmit="return confirm('Записать выбранные значения в карточку товара? Уже заполненные свойства будут пропущены.')">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="apply_values">
             <input type="hidden" name="product_id" value="<?= (int)$productId ?>">
             <input class="adm-btn adm-btn-green" type="submit" value="Записать выбранные значения" <?= $selectedCount === 0 ? 'disabled' : '' ?>>
             <span class="lpp-muted">Если меняли значения, сначала нажмите «Сохранить черновик значений».</span>
         </form>
-        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" onsubmit="return confirm('Удалить черновик значений этого товара? Карточка товара не изменится.')" style="margin-top:8px">
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-publish" onsubmit="return confirm('Удалить черновик значений этого товара? Карточка товара не изменится.')" style="margin-top:8px">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="delete_values">
             <input type="hidden" name="product_id" value="<?= (int)$productId ?>">
