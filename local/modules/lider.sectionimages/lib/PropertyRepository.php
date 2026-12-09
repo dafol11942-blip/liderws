@@ -19,22 +19,24 @@ class PropertyRepository
             $iblockIds[] = (int)$branch['id'];
         }
         $this->properties = [];
-        $res = CIBlockProperty::GetList(
-            ['SORT' => 'ASC', 'ID' => 'ASC'],
-            ['IBLOCK_ID' => $iblockIds, 'ACTIVE' => 'Y']
-        );
-        while ($row = $res->Fetch()) {
-            $this->properties[] = [
-                'ID' => (int)$row['ID'],
-                'IBLOCK_ID' => (int)$row['IBLOCK_ID'],
-                'NAME' => (string)$row['NAME'],
-                'CODE' => (string)$row['CODE'],
-                'PROPERTY_TYPE' => (string)$row['PROPERTY_TYPE'],
-                'USER_TYPE' => (string)$row['USER_TYPE'],
-                'MULTIPLE' => (string)$row['MULTIPLE'],
-                'FILTRABLE' => (string)$row['FILTRABLE'],
-                'SMART_FILTER' => (string)$row['SMART_FILTER'],
-            ];
+        foreach ($iblockIds as $iblockId) {
+            $res = CIBlockProperty::GetList(
+                ['SORT' => 'ASC', 'ID' => 'ASC'],
+                ['IBLOCK_ID' => $iblockId, 'ACTIVE' => 'Y']
+            );
+            while ($row = $res->Fetch()) {
+                $this->properties[] = [
+                    'ID' => (int)$row['ID'],
+                    'IBLOCK_ID' => (int)$row['IBLOCK_ID'],
+                    'NAME' => (string)$row['NAME'],
+                    'CODE' => (string)$row['CODE'],
+                    'PROPERTY_TYPE' => (string)$row['PROPERTY_TYPE'],
+                    'USER_TYPE' => (string)$row['USER_TYPE'],
+                    'MULTIPLE' => (string)$row['MULTIPLE'],
+                    'FILTRABLE' => (string)$row['FILTRABLE'],
+                    'SMART_FILTER' => (string)$row['SMART_FILTER'],
+                ];
+            }
         }
 
         return $this->properties;
