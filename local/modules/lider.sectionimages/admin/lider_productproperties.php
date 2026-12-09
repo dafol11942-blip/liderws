@@ -64,7 +64,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_bitrix_sessid()) {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
-        if ($action === 'save_values') {
+        if ($action === 'delete_values') {
+            $productId = (int)($_POST['product_id'] ?? 0);
+            $draft = $productId > 0 ? $valueStore->get($productId) : null;
+            if ($draft) {
+                $valueStore->remove($productId);
+                $successes[] = 'Черновик значений товара «' . $draft['product']['NAME'] . '» удалён. Карточка товара не изменена.';
+            }
+        } elseif ($action === 'clear_values') {
+            $categoryId = (string)($_POST['category_id'] ?? '');
+            $removed = 0;
+            foreach ($valueStore->all() as $productId => $draft) {
+                if ((string)($draft['category_id'] ?? '') === $categoryId) {
+                    $valueStore->remove((int)$productId);
+                    $removed++;
+                }
+            }
+            $successes[] = 'Удалено черновиков значений: ' . $removed . '. Карточки товаров не изменены.';
+        } elseif ($action === 'save_values') {
             $productId = (int)($_POST['product_id'] ?? 0);
             $draft = $productId > 0 ? $valueStore->get($productId) : null;
             if (!$draft) {
@@ -350,7 +367,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirectTab = match (true) {
         $action === 'classify' => 'classification',
         $action === 'save_ai_settings' => 'settings',
-        $action === 'save_values' || $action === 'apply_values' => 'values',
+        $action === 'save_values' || $action === 'apply_values' || $action === 'delete_values' || $action === 'clear_values' => 'values',
         $action === 'save_schema' || str_starts_with($action, 'delete_schema:') => 'schemas',
         default => $activeTab,
     };
@@ -869,6 +886,12 @@ if ($successes) {
                 </tbody>
             </table>
         </form>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" onsubmit="return confirm('Удалить все черновики значений этой категории? Карточки товаров не изменятся.')">
+            <?= bitrix_sessid_post() ?>
+            <input type="hidden" name="action" value="clear_values">
+            <input type="hidden" name="category_id" value="<?= $h($valueCategoryId) ?>">
+            <input class="adm-btn" type="submit" value="Очистить черновики категории">
+        </form>
     <?php endif; ?>
 </div>
 
@@ -926,6 +949,12 @@ if ($successes) {
             <input type="hidden" name="product_id" value="<?= (int)$productId ?>">
             <input class="adm-btn adm-btn-green" type="submit" value="Записать выбранные значения" <?= $selectedCount === 0 ? 'disabled' : '' ?>>
             <span class="lpp-muted">Если меняли значения, сначала нажмите «Сохранить черновик значений».</span>
+        </form>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" onsubmit="return confirm('Удалить черновик значений этого товара? Карточка товара не изменится.')" style="margin-top:8px">
+            <?= bitrix_sessid_post() ?>
+            <input type="hidden" name="action" value="delete_values">
+            <input type="hidden" name="product_id" value="<?= (int)$productId ?>">
+            <input class="adm-btn" type="submit" value="Удалить черновик значений">
         </form>
         <?php if (!empty($draft['last_apply_report'])): ?>
             <?php $valueReport = $draft['last_apply_report']; ?>
