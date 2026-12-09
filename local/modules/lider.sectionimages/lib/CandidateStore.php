@@ -21,6 +21,7 @@ class CandidateStore
             'product-selection' => 'product-selection',
             'product-selection-with-images' => 'product-selection-with-images',
             'product-categories' => 'product-categories',
+            'property-schemas' => 'property-schemas',
         ];
         if (!isset($directories[$scope])) {
             throw new RuntimeException('Неизвестный тип результатов поиска.');
@@ -73,6 +74,32 @@ class CandidateStore
         });
     }
 
+    public function getByKey(string $key): ?array
+    {
+        $this->assertKey($key);
+        $result = $this->all()[$key] ?? null;
+
+        return is_array($result) ? $result : null;
+    }
+
+    public function putByKey(string $key, array $result): void
+    {
+        $this->assertKey($key);
+        $this->update(static function (array $data) use ($key, $result): array {
+            $data[$key] = $result;
+            return $data;
+        });
+    }
+
+    public function removeByKey(string $key): void
+    {
+        $this->assertKey($key);
+        $this->update(static function (array $data) use ($key): array {
+            unset($data[$key]);
+            return $data;
+        });
+    }
+
     public function replace(array $results): void
     {
         $this->update(static fn(array $data): array => $results);
@@ -81,6 +108,13 @@ class CandidateStore
     public function clear(): void
     {
         $this->replace([]);
+    }
+
+    private function assertKey(string $key): void
+    {
+        if (!preg_match('/^[a-zA-Z0-9_-]{1,100}$/', $key)) {
+            throw new RuntimeException('Некорректный ключ результата обработки.');
+        }
     }
 
     private function update(callable $callback): void

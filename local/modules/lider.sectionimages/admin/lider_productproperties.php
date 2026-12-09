@@ -6,6 +6,8 @@ use Lider\SectionImages\CandidateStore;
 use Lider\SectionImages\OpenAiCompatibleClient;
 use Lider\SectionImages\ProductCategoryClassifier;
 use Lider\SectionImages\ProductRepository;
+use Lider\SectionImages\PropertyRepository;
+use Lider\SectionImages\PropertySchemaGenerator;
 
 global $APPLICATION, $USER;
 
@@ -27,6 +29,9 @@ $successes = [];
 $productsRepository = new ProductRepository();
 $classifier = new ProductCategoryClassifier();
 $candidateStore = new CandidateStore((int)$USER->GetID(), 'product-categories');
+$schemaStore = new CandidateStore((int)$USER->GetID(), 'property-schemas');
+$propertyRepository = new PropertyRepository();
+$schemaGenerator = new PropertySchemaGenerator(null, $propertyRepository);
 $moduleId = 'lider.sectionimages';
 $environmentKey = getenv('OPENAI_API_KEY');
 $hasEnvironmentKey = is_string($environmentKey) && trim($environmentKey) !== '';
@@ -50,7 +55,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
         $action = (string)($_POST['action'] ?? '');
-        if ($action === 'save_ai_settings') {
+        if ($action === 'save_schema') {
+            $categoryId = (string)($_POST['category_id'] ?? '');
+            $schema = preg_match('/^[a-zA-Z0-9_-]{1,100}$/', $categoryId)
+                ? $schemaStore->getByKey($categoryId)
+                : null;
+            if (!$schema) {
+                $errors[] = 'Шаблон категории не найден.';
+            } else {
+                try {
+                    $properties = [];
+                    foreach ((array)($_POST['properties'] ?? []) as $property) {
+                        if (!is_array($property) || empty($property['enabled'])) {
+                            continue;
+                        }
+                        $properties[] = $property;
+                    }
+                    $iblockIds = [];
+                    foreach ($candidateStore->all() as $found) {
+                        if ((string)($found['classification']['category_id'] ?? '') === $categoryId) {
+                            $iblockIds[(int)$found['product']['IBLOCK_ID']] = true;
+                        }
+                    }
+                    $schema['properties'] = $schemaGenerator->normalizeProperties(
+                        $properties,
+                        array_map('intval', array_keys($iblockIds))
+                    );
+                    $schema['edited_manually'] = true;
+                    $schema['updated_at'] = date('c');
+                    $schemaStore->putByKey($categoryId, $schema);
+                    $successes[] = 'Шаблон категории «' . $schema['category_name'] . '» сохранён в черновике.';
+                } catch (Throwable $e) {
+                    $errors[] = $e->getMessage();
+                }
+            }
+        } elseif (str_starts_with($action, 'delete_schema:')) {
+            $categoryId = substr($action, strlen('delete_schema:'));
+            $schema = preg_match('/^[a-zA-Z0-9_-]{1,100}$/', $categoryId)
+                ? $schemaStore->getByKey($categoryId)
+                : null;
+            if ($schema) {
+                $schemaStore->removeByKey($categoryId);
+                $successes[] = 'Шаблон категории «' . $schema['category_name'] . '» удалён из черновика.';
+            }
+        } elseif ($action === 'save_ai_settings') {
             try {
                 $newEndpoint = $hasEnvironmentEndpoint
                     ? $aiEndpoint
@@ -214,6 +262,10 @@ if (!empty($_SESSION[$sessionKey . '_QUEUE_ERRORS'])) {
     $errors = array_merge($errors, (array)$_SESSION[$sessionKey . '_QUEUE_ERRORS']);
     unset($_SESSION[$sessionKey . '_QUEUE_ERRORS']);
 }
+if (!empty($_SESSION[$sessionKey . '_SCHEMA_QUEUE_ERRORS'])) {
+    $errors = array_merge($errors, (array)$_SESSION[$sessionKey . '_SCHEMA_QUEUE_ERRORS']);
+    unset($_SESSION[$sessionKey . '_SCHEMA_QUEUE_ERRORS']);
+}
 
 $totalProducts = $productsRepository->countProducts($criteria);
 $pageCount = max(1, (int)ceil($totalProducts / 100));
@@ -251,6 +303,24 @@ foreach ($foundProducts as $found) {
     }
 }
 arsort($categoryStats);
+$schemaCategories = [];
+foreach ($foundProducts as $found) {
+    $classification = (array)($found['classification'] ?? []);
+    $categoryId = (string)($classification['category_id'] ?? '');
+    if ($categoryId === '' || !empty($classification['needs_ai'])) {
+        continue;
+    }
+    if (!isset($schemaCategories[$categoryId])) {
+        $schemaCategories[$categoryId] = [
+            'id' => $categoryId,
+            'name' => (string)$classification['category_name'],
+            'count' => 0,
+        ];
+    }
+    $schemaCategories[$categoryId]['count']++;
+}
+uasort($schemaCategories, static fn(array $a, array $b): int => strcmp($a['name'], $b['name']));
+$propertySchemas = $schemaStore->all();
 
 $branches = defined('CATALOG_BRANCHES') ? constant('CATALOG_BRANCHES') : [
     'vaz' => ['id' => 55, 'name' => 'ВАЗ'],
@@ -424,6 +494,123 @@ if ($successes) {
         </datalist>
     </div>
 <?php endif; ?>
+
+<div class="lpp-panel" id="lpp-schemas">
+    <h2>Этап 2 — шаблоны свойств</h2>
+    <p class="lpp-muted">ИИ предложит свойства по пяти товарам-примером и существующим определениям инфоблоков. Генерация и редактирование изменяют только черновик; свойства в инфоблоках не создаются.</p>
+    <?php if (!$schemaCategories): ?>
+        <p>Сначала классифицируйте товары на первом этапе.</p>
+    <?php else: ?>
+        <form id="lpp-schema-generator"
+              data-queue-url="/local/modules/lider.sectionimages/admin/property_schema_queue.php?lang=<?= LANGUAGE_ID ?>"
+              data-request-delay="<?= (int)$aiRequestDelayMs ?>">
+            <?= bitrix_sessid_post() ?>
+            <div id="lpp-schema-queue" style="display:none;margin:12px 0">
+                <strong id="lpp-schema-queue-title">Подготовка генерации…</strong>
+                <progress id="lpp-schema-queue-progress" value="0" max="100" style="display:block;width:100%;height:20px;margin:8px 0"></progress>
+                <div class="lpp-muted" id="lpp-schema-queue-status" aria-live="polite"></div>
+            </div>
+            <div class="lpp-toolbar">
+                <button class="adm-btn adm-btn-green" id="lpp-schema-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать шаблоны (до 5 категорий)</button>
+                <button class="adm-btn" id="lpp-schema-select-first" type="button">Выбрать первые 5</button>
+                <button class="adm-btn" id="lpp-schema-select-none" type="button">Снять выбор</button>
+            </div>
+            <div class="lpp-stats">
+                <?php foreach ($schemaCategories as $category): ?>
+                    <label class="lpp-stat">
+                        <input class="lpp-schema-category" type="checkbox" value="<?= $h($category['id']) ?>">
+                        <?= $h($category['name']) ?> (<?= (int)$category['count'] ?>)
+                        <span class="lpp-muted" data-schema-status-id="<?= $h($category['id']) ?>">
+                            <?= isset($propertySchemas[$category['id']]) ? '· шаблон готов' : '' ?>
+                        </span>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+        </form>
+    <?php endif; ?>
+</div>
+
+<?php foreach ($propertySchemas as $categoryId => $schema): ?>
+    <div class="lpp-panel lpp-schema-card">
+        <h2>Шаблон: <?= $h($schema['category_name']) ?> <span class="lpp-muted">(<?= count($schema['properties']) ?>)</span></h2>
+        <p class="lpp-muted">
+            Черновик<?= !empty($schema['edited_manually']) ? ', отредактирован вручную' : ' сформирован ИИ' ?>.
+            Совпадения с существующими свойствами показаны справа; создание в инфоблоках не выполняется.
+        </p>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-schemas" class="lpp-schema-editor" data-next-index="<?= count($schema['properties']) ?>">
+            <?= bitrix_sessid_post() ?>
+            <input type="hidden" name="action" value="save_schema">
+            <input type="hidden" name="category_id" value="<?= $h($categoryId) ?>">
+            <table class="adm-list-table" style="width:100%">
+                <thead>
+                <tr class="adm-list-table-header">
+                    <td style="width:45px"></td>
+                    <td>Название</td>
+                    <td style="width:180px">Код</td>
+                    <td style="width:90px">Тип</td>
+                    <td style="width:90px">Единица</td>
+                    <td style="width:75px">Множ.</td>
+                    <td style="width:75px">Фильтр</td>
+                    <td style="width:210px">Варианты списка</td>
+                    <td style="width:190px">Существующее</td>
+                </tr>
+                </thead>
+                <tbody class="lpp-schema-properties">
+                <?php foreach ($schema['properties'] as $index => $property): ?>
+                    <tr data-property-row>
+                        <td><input type="checkbox" name="properties[<?= (int)$index ?>][enabled]" value="1" checked title="Включить в шаблон"></td>
+                        <td><input class="adm-input" type="text" name="properties[<?= (int)$index ?>][name]" value="<?= $h($property['name']) ?>" maxlength="120" style="width:100%"></td>
+                        <td><input class="adm-input" type="text" name="properties[<?= (int)$index ?>][code]" value="<?= $h($property['code']) ?>" maxlength="50" pattern="[A-Z][A-Z0-9_]{1,49}" style="width:100%"></td>
+                        <td>
+                            <select class="adm-input" name="properties[<?= (int)$index ?>][type]">
+                                <?php foreach (['S' => 'Строка', 'N' => 'Число', 'L' => 'Список'] as $type => $label): ?>
+                                    <option value="<?= $type ?>" <?= $property['type'] === $type ? 'selected' : '' ?>><?= $label ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </td>
+                        <td><input class="adm-input" type="text" name="properties[<?= (int)$index ?>][unit]" value="<?= $h($property['unit']) ?>" maxlength="30" style="width:100%"></td>
+                        <td style="text-align:center"><input type="checkbox" name="properties[<?= (int)$index ?>][multiple]" value="1" <?= !empty($property['multiple']) ? 'checked' : '' ?>></td>
+                        <td style="text-align:center"><input type="checkbox" name="properties[<?= (int)$index ?>][filtrable]" value="1" <?= !empty($property['filtrable']) ? 'checked' : '' ?>></td>
+                        <td><textarea class="adm-input" name="properties[<?= (int)$index ?>][values]" rows="2" style="width:100%" placeholder="Каждый вариант с новой строки"><?= $h(implode("\n", $property['values'])) ?></textarea></td>
+                        <td>
+                            <?php if ($property['existing']): ?>
+                                <?php foreach ($property['existing'] as $existing): ?>
+                                    <div>ИБ <?= (int)$existing['IBLOCK_ID'] ?>: <?= $h($existing['CODE']) ?> (#<?= (int)$existing['ID'] ?>)</div>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <span class="lpp-muted">Новое свойство</span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            <div class="lpp-toolbar">
+                <button class="adm-btn lpp-add-property" type="button">Добавить свойство</button>
+                <input class="adm-btn adm-btn-green" type="submit" value="Сохранить черновик шаблона">
+                <span class="lpp-muted">Снимите галочку слева, чтобы исключить свойство из шаблона.</span>
+            </div>
+        </form>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-schemas" onsubmit="return confirm('Удалить этот шаблон из черновика? Свойства инфоблоков не изменятся.')">
+            <?= bitrix_sessid_post() ?>
+            <button class="adm-btn" type="submit" name="action" value="delete_schema:<?= $h($categoryId) ?>">Удалить шаблон</button>
+        </form>
+    </div>
+<?php endforeach; ?>
+
+<template id="lpp-property-row-template">
+    <tr data-property-row>
+        <td><input type="checkbox" name="properties[__INDEX__][enabled]" value="1" checked></td>
+        <td><input class="adm-input" type="text" name="properties[__INDEX__][name]" maxlength="120" style="width:100%"></td>
+        <td><input class="adm-input" type="text" name="properties[__INDEX__][code]" maxlength="50" pattern="[A-Z][A-Z0-9_]{1,49}" style="width:100%"></td>
+        <td><select class="adm-input" name="properties[__INDEX__][type]"><option value="S">Строка</option><option value="N">Число</option><option value="L">Список</option></select></td>
+        <td><input class="adm-input" type="text" name="properties[__INDEX__][unit]" maxlength="30" style="width:100%"></td>
+        <td style="text-align:center"><input type="checkbox" name="properties[__INDEX__][multiple]" value="1"></td>
+        <td style="text-align:center"><input type="checkbox" name="properties[__INDEX__][filtrable]" value="1" checked></td>
+        <td><textarea class="adm-input" name="properties[__INDEX__][values]" rows="2" style="width:100%"></textarea></td>
+        <td><span class="lpp-muted">Совпадение будет проверено при сохранении</span></td>
+    </tr>
+</template>
 
 <div class="lpp-panel">
     <h2>Найти товары</h2>
@@ -673,6 +860,140 @@ if ($successes) {
                 });
             };
             runNext(0);
+        });
+    }
+
+    document.querySelectorAll('.lpp-add-property').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var form = button.closest('form');
+            var template = document.getElementById('lpp-property-row-template');
+            var index = parseInt(form.dataset.nextIndex || '0', 10);
+            form.querySelector('.lpp-schema-properties').insertAdjacentHTML(
+                'beforeend',
+                template.innerHTML.replace(/__INDEX__/g, String(index))
+            );
+            form.dataset.nextIndex = String(index + 1);
+        });
+    });
+
+    var schemaForm = document.getElementById('lpp-schema-generator');
+    var schemaSubmit = document.getElementById('lpp-schema-submit');
+    var schemaQueueRunning = false;
+    if (schemaForm && schemaSubmit && window.fetch && window.URLSearchParams) {
+        var schemaCheckboxes = Array.prototype.slice.call(schemaForm.querySelectorAll('.lpp-schema-category'));
+        var schemaSelectFirst = document.getElementById('lpp-schema-select-first');
+        var schemaSelectNone = document.getElementById('lpp-schema-select-none');
+        schemaSelectFirst.addEventListener('click', function () {
+            schemaCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 5; });
+        });
+        schemaSelectNone.addEventListener('click', function () {
+            schemaCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
+        });
+        schemaSubmit.addEventListener('click', function (event) {
+            event.preventDefault();
+            if (schemaQueueRunning) {
+                return;
+            }
+            var selected = schemaCheckboxes.filter(function (checkbox) { return checkbox.checked; })
+                .map(function (checkbox) { return checkbox.value; });
+            var queue = document.getElementById('lpp-schema-queue');
+            var title = document.getElementById('lpp-schema-queue-title');
+            var status = document.getElementById('lpp-schema-queue-status');
+            var progress = document.getElementById('lpp-schema-queue-progress');
+            queue.style.display = 'block';
+            if (selected.length === 0 || selected.length > 5) {
+                title.textContent = selected.length === 0
+                    ? 'Выберите хотя бы одну категорию.'
+                    : 'За один запуск можно выбрать не более 5 категорий.';
+                status.textContent = '';
+                return;
+            }
+            if (!window.confirm('Сформировать шаблоны через ИИ? Существующие шаблоны выбранных категорий будут заменены.')) {
+                queue.style.display = 'none';
+                return;
+            }
+
+            var sessid = schemaForm.querySelector('input[name="sessid"]').value;
+            var delay = Math.max(0, parseInt(schemaForm.dataset.requestDelay || '1000', 10));
+            var completed = 0;
+            schemaQueueRunning = true;
+            progress.max = selected.length;
+            progress.value = 0;
+            schemaForm.querySelectorAll('button, input').forEach(function (control) { control.disabled = true; });
+
+            var showReload = function () {
+                var reload = document.createElement('button');
+                reload.type = 'button';
+                reload.className = 'adm-btn';
+                reload.style.marginLeft = '10px';
+                reload.textContent = 'Обновить шаблоны';
+                reload.addEventListener('click', function () { window.location.reload(); });
+                status.appendChild(reload);
+            };
+            var stopQueue = function (message) {
+                schemaQueueRunning = false;
+                title.textContent = 'Генерация остановлена';
+                status.textContent = message + ' Уже созданные шаблоны сохранены. ';
+                schemaForm.querySelectorAll('button, input').forEach(function (control) { control.disabled = false; });
+                showReload();
+            };
+            var runNextSchema = function (index) {
+                if (index >= selected.length) {
+                    title.textContent = 'Генерация завершена';
+                    status.textContent = 'Обработано категорий: ' + completed + '. Обновляем шаблоны…';
+                    progress.value = completed;
+                    window.setTimeout(function () { window.location.reload(); }, 1000);
+                    return;
+                }
+                var categoryId = selected[index];
+                title.textContent = 'Обработано ' + completed + ' из ' + selected.length;
+                status.textContent = 'Категория ' + categoryId + ': ожидаем предложения свойств от ИИ.';
+                var body = new URLSearchParams();
+                body.append('action', 'generate_schema');
+                body.append('category_id', categoryId);
+                body.append('sessid', sessid);
+                fetch(schemaForm.dataset.queueUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: body.toString()
+                }).then(function (response) {
+                    return response.text().then(function (text) {
+                        var data;
+                        try {
+                            data = JSON.parse(text.replace(/^\uFEFF/, '').trim());
+                        } catch (e) {
+                            var details = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+                            throw new Error('HTTP ' + response.status + '. Некорректный ответ' + (details ? ': ' + details : '.'));
+                        }
+                        if (!response.ok || !data.success) {
+                            var message = data.errors && data.errors.length ? data.errors.join(' ') : 'Категория не обработана.';
+                            throw new Error('HTTP ' + response.status + ': ' + message);
+                        }
+                        return data;
+                    });
+                }).then(function (data) {
+                    completed++;
+                    progress.value = completed;
+                    if (data.property_count) {
+                        var badge = schemaForm.querySelector('[data-schema-status-id="' + categoryId + '"]');
+                        if (badge) {
+                            badge.textContent = '· создано свойств: ' + data.property_count;
+                        }
+                    }
+                    if (data.fatal) {
+                        stopQueue((data.errors || []).join(' '));
+                        return;
+                    }
+                    window.setTimeout(function () { runNextSchema(index + 1); }, delay);
+                }).catch(function (error) {
+                    stopQueue(error.message || 'Ошибка соединения.');
+                });
+            };
+            runNextSchema(0);
         });
     }
 })();
