@@ -2,7 +2,9 @@
 
 namespace Lider\SectionImages;
 
+use CIBlockElement;
 use CIBlockProperty;
+use CIBlockPropertyEnum;
 
 class PropertyRepository
 {
@@ -50,6 +52,50 @@ class PropertyRepository
             $this->getAll(),
             static fn(array $property): bool => in_array($property['IBLOCK_ID'], $iblockIds, true)
         ));
+    }
+
+    public function findForIblock(int $iblockId, string $code, string $name): ?array
+    {
+        $matches = $this->findMatches($code, $name, [$iblockId]);
+        if (!$matches) {
+            return null;
+        }
+        foreach ($matches as $match) {
+            if (strtoupper($match['CODE']) === strtoupper($code)) {
+                return $match;
+            }
+        }
+
+        return $matches[0];
+    }
+
+    public function getEnumValues(int $propertyId): array
+    {
+        $values = [];
+        $res = CIBlockPropertyEnum::GetList(['SORT' => 'ASC', 'ID' => 'ASC'], ['PROPERTY_ID' => $propertyId]);
+        while ($row = $res->Fetch()) {
+            $values[] = [
+                'ID' => (int)$row['ID'],
+                'VALUE' => (string)$row['VALUE'],
+                'XML_ID' => (string)$row['XML_ID'],
+            ];
+        }
+
+        return $values;
+    }
+
+    public function getElementValues(int $iblockId, int $productId, string $code): array
+    {
+        $values = [];
+        $res = CIBlockElement::GetProperty($iblockId, $productId, ['SORT' => 'ASC'], ['CODE' => $code]);
+        while ($row = $res->Fetch()) {
+            $value = trim((string)($row['VALUE_ENUM'] ?? $row['VALUE'] ?? ''));
+            if ($value !== '') {
+                $values[] = $value;
+            }
+        }
+
+        return array_values(array_unique($values));
     }
 
     public function findMatches(string $code, string $name, array $iblockIds): array

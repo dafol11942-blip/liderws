@@ -14,6 +14,8 @@ Loader::registerAutoLoadClasses('lider.sectionimages', [
     'Lider\\SectionImages\\ProductCategoryClassifier' => 'lib/ProductCategoryClassifier.php',
     'Lider\\SectionImages\\ProductImageService' => 'lib/ProductImageService.php',
     'Lider\\SectionImages\\ProductRepository' => 'lib/ProductRepository.php',
+    'Lider\\SectionImages\\ProductValueApplier' => 'lib/ProductValueApplier.php',
+    'Lider\\SectionImages\\ProductValueGenerator' => 'lib/ProductValueGenerator.php',
     'Lider\\SectionImages\\PropertyRepository' => 'lib/PropertyRepository.php',
     'Lider\\SectionImages\\PropertySchemaApplier' => 'lib/PropertySchemaApplier.php',
     'Lider\\SectionImages\\PropertySchemaGenerator' => 'lib/PropertySchemaGenerator.php',
