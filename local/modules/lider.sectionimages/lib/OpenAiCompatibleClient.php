@@ -57,15 +57,20 @@ class OpenAiCompatibleClient
 
     public function completeJson(string $systemPrompt, string $userPrompt): array
     {
-        $payload = json_encode([
+        $request = [
             'model' => $this->model,
-            'temperature' => 0,
             'response_format' => ['type' => 'json_object'],
             'messages' => [
                 ['role' => 'system', 'content' => $systemPrompt],
                 ['role' => 'user', 'content' => $userPrompt],
             ],
-        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        ];
+        if (preg_match('/^kimi-k3(?:[.\-]|$)/i', $this->model)) {
+            $request['reasoning_effort'] = 'low';
+        } else {
+            $request['temperature'] = 0;
+        }
+        $payload = json_encode($request, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($payload === false) {
             throw new RuntimeException('Не удалось подготовить запрос к ИИ.');
         }
