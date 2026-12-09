@@ -2,6 +2,7 @@
 
 use Bitrix\Main\Config\Option;
 use Bitrix\Main\Loader;
+use Lider\SectionImages\BraveWebClient;
 use Lider\SectionImages\CandidateStore;
 use Lider\SectionImages\OpenAiCompatibleClient;
 use Lider\SectionImages\ProductValueGenerator;
@@ -56,6 +57,10 @@ $model = is_string($environmentModel) && trim($environmentModel) !== ''
     ? trim($environmentModel)
     : trim((string)Option::get($moduleId, 'ai_model', OpenAiCompatibleClient::DEFAULT_MODEL));
 $requestDelayMs = (int)Option::get($moduleId, 'ai_request_delay_ms', 1000);
+$braveEnvironmentKey = getenv('BRAVE_SEARCH_API_KEY');
+$braveApiKey = is_string($braveEnvironmentKey) && trim($braveEnvironmentKey) !== ''
+    ? trim($braveEnvironmentKey)
+    : trim((string)Option::get($moduleId, 'brave_api_key', ''));
 
 $schemaStore = new CandidateStore((int)$USER->GetID(), 'property-schemas');
 $schema = $schemaStore->getByKey($categoryId);
@@ -74,7 +79,8 @@ if ($apiKey === '') {
 @set_time_limit(360);
 try {
     $client = new OpenAiCompatibleClient($apiKey, $endpoint, $model, $requestDelayMs);
-    $generator = new ProductValueGenerator($client, new PropertyRepository());
+    $webClient = $braveApiKey !== '' ? new BraveWebClient($braveApiKey) : null;
+    $generator = new ProductValueGenerator($client, new PropertyRepository(), $webClient);
     $draft = $generator->generate((array)$found['product'], $schema);
     $valueStore = new CandidateStore((int)$USER->GetID(), 'property-values');
     $valueStore->put($productId, $draft);

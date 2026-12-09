@@ -87,6 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $draft['properties'][$code]['source'] = $value !== null && $value !== [] ? 'manual' : '';
                         $draft['properties'][$code]['confidence'] = $value !== null && $value !== [] ? 'high' : '';
                         $draft['properties'][$code]['evidence'] = $value !== null && $value !== [] ? 'Исправлено вручную' : '';
+                        $draft['properties'][$code]['source_url'] = '';
                     }
                     $draft['updated_at'] = date('c');
                     $valueStore->put($productId, $draft);
@@ -817,7 +818,7 @@ if ($successes) {
 <?php if ($activeTab === 'values'): ?>
 <div class="lpp-panel" id="lpp-values">
     <h2>Этап 3 — значения свойств</h2>
-    <p class="lpp-muted">Сначала формируется черновик для выбранных товаров. Существующие значения только показываются и не перезаписываются. Запись выполняется отдельной кнопкой после проверки.</p>
+    <p class="lpp-muted">Сначала применяются правила, затем недостающие характеристики ищутся через Brave по бренду, артикулу и наименованию и передаются Kimi вместе со ссылками. Существующие значения не перезаписываются. Запись выполняется отдельной кнопкой после проверки.</p>
     <?php if (!$appliedSchemas): ?>
         <p>Сначала сформируйте и примените хотя бы один шаблон на вкладке «2. Свойства».</p>
     <?php else: ?>
@@ -903,7 +904,12 @@ if ($successes) {
                                 <?php endif; ?>
                             <?php endif; ?>
                         </td>
-                        <td><?= $h($property['source']) ?><?= $property['evidence'] !== '' ? ': ' . $h($property['evidence']) : '' ?></td>
+                        <td>
+                            <?= $h($property['source']) ?><?= $property['evidence'] !== '' ? ': ' . $h($property['evidence']) : '' ?>
+                            <?php if (!empty($property['source_url'])): ?>
+                                <br><a href="<?= $h($property['source_url']) ?>" target="_blank" rel="noopener noreferrer nofollow">Источник значения</a>
+                            <?php endif; ?>
+                        </td>
                         <td><?= $h($property['confidence']) ?></td>
                     </tr>
                 <?php endforeach; ?>
