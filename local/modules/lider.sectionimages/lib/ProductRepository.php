@@ -86,6 +86,18 @@ class ProductRepository
             $filter['PREVIEW_PICTURE'] = false;
             $filter['DETAIL_PICTURE'] = false;
         }
+        if (array_key_exists('include_ids', $criteria)) {
+            $includeIds = array_values(array_unique(array_filter(array_map('intval', (array)$criteria['include_ids']))));
+            if (!$includeIds) {
+                return null;
+            }
+            $filter['ID'] = $includeIds;
+        }
+        $excludeIds = array_values(array_unique(array_filter(array_map('intval', (array)($criteria['exclude_ids'] ?? [])))));
+        if ($excludeIds) {
+            $filter['!ID'] = $excludeIds;
+        }
+
         $productId = (int)($criteria['id'] ?? 0);
         if ($productId > 0) {
             $filter['ID'] = $productId;

@@ -24,6 +24,7 @@ $criteria = [
     'search' => trim((string)($_GET['search'] ?? '')),
     'branch' => trim((string)($_GET['branch'] ?? '')),
     'image_mode' => $imageMode,
+    'classification_mode' => (string)($_GET['classification_mode'] ?? 'pending'),
     'page' => max(1, (int)($_GET['page'] ?? 1)),
 ];
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
@@ -468,7 +469,20 @@ if (!empty($_SESSION[$sessionKey . '_VALUE_QUEUE_ERRORS'])) {
     unset($_SESSION[$sessionKey . '_VALUE_QUEUE_ERRORS']);
 }
 
-$totalProducts = $productsRepository->countProducts($criteria);
+if (!in_array($criteria['classification_mode'], ['pending', 'classified', 'all'], true)) {
+    $criteria['classification_mode'] = 'pending';
+}
+$repositoryCriteria = $criteria;
+if ($activeTab === 'products') {
+    $classifiedIds = array_map('intval', array_keys($candidateStore->all()));
+    if ($criteria['classification_mode'] === 'pending') {
+        $repositoryCriteria['exclude_ids'] = $classifiedIds;
+    } elseif ($criteria['classification_mode'] === 'classified') {
+        $repositoryCriteria['include_ids'] = $classifiedIds;
+    }
+}
+
+$totalProducts = $productsRepository->countProducts($repositoryCriteria);
 $pageCount = max(1, (int)ceil($totalProducts / 100));
 if ($criteria['page'] > $pageCount) {
     $criteria['page'] = $pageCount;
@@ -477,7 +491,7 @@ $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
     ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $activeTab],
     array_filter($criteria, static fn($value): bool => $value !== '')
 ));
-$products = $productsRepository->getProducts($criteria);
+$products = $productsRepository->getProducts($repositoryCriteria);
 $sectionPaths = [];
 foreach ($products as $product) {
     $sectionPaths[(int)$product['ID']] = $productsRepository->getSectionPath(
@@ -1076,6 +1090,11 @@ if ($successes) {
         <div class="lpp-toolbar">
             <label for="lpp-search">ID, название, бренд или артикул</label>
             <input class="adm-input" id="lpp-search" type="search" name="search" value="<?= $h($criteria['search']) ?>" size="45" maxlength="300">
+            <select class="adm-input" name="classification_mode">
+                <option value="pending" <?= $criteria['classification_mode'] === 'pending' ? 'selected' : '' ?>>Ещё не классифицированы</option>
+                <option value="classified" <?= $criteria['classification_mode'] === 'classified' ? 'selected' : '' ?>>Уже в черновике</option>
+                <option value="all" <?= $criteria['classification_mode'] === 'all' ? 'selected' : '' ?>>Все товары</option>
+            </select>
             <select class="adm-input" name="branch">
                 <option value="">Все ветки каталога</option>
                 <?php foreach ($branches as $slug => $branch): ?>
@@ -1085,7 +1104,7 @@ if ($successes) {
             <input class="adm-btn" type="submit" value="Показать товары">
         </div>
     </form>
-    <p class="lpp-muted">Показаны все активные товары независимо от наличия изображений. Всего в выборке: <?= (int)$totalProducts ?>.</p>
+    <p class="lpp-muted">Активные товары с учётом выбранного состояния классификации. Всего в выборке: <?= (int)$totalProducts ?>. Обработанные товары скрываются из режима «Ещё не классифицированы».</p>
 </div>
 
 <div class="lpp-panel">
