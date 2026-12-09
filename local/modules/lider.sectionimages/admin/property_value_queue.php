@@ -7,6 +7,7 @@ use Lider\SectionImages\CandidateStore;
 use Lider\SectionImages\OpenAiCompatibleClient;
 use Lider\SectionImages\ProductValueGenerator;
 use Lider\SectionImages\PropertyRepository;
+use Lider\SectionImages\WebPageDownloader;
 
 $respond = static function (array $data, int $httpCode = 200): void {
     while (ob_get_level() > 0) {
@@ -80,7 +81,7 @@ if ($apiKey === '') {
 try {
     $client = new OpenAiCompatibleClient($apiKey, $endpoint, $model, $requestDelayMs);
     $webClient = $braveApiKey !== '' ? new BraveWebClient($braveApiKey) : null;
-    $generator = new ProductValueGenerator($client, new PropertyRepository(), $webClient);
+    $generator = new ProductValueGenerator($client, new PropertyRepository(), $webClient, new WebPageDownloader());
     $draft = $generator->generate((array)$found['product'], $schema);
     $valueStore = new CandidateStore((int)$USER->GetID(), 'property-values');
     $valueStore->put($productId, $draft);

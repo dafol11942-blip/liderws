@@ -22,4 +22,5 @@ Loader::registerAutoLoadClasses('lider.sectionimages', [
     'Lider\\SectionImages\\PropertySchemaGenerator' => 'lib/PropertySchemaGenerator.php',
     'Lider\\SectionImages\\SectionRepository' => 'lib/SectionRepository.php',
     'Lider\\SectionImages\\SectionImageService' => 'lib/SectionImageService.php',
+    'Lider\\SectionImages\\WebPageDownloader' => 'lib/WebPageDownloader.php',
 ]);

@@ -1,0 +1,102 @@
+<?php
+
+namespace Lider\SectionImages;
+
+use RuntimeException;
+
+class WebPageDownloader
+{
+    private const MAX_BYTES = 2097152;
+    private const MAX_TEXT_LENGTH = 30000;
+
+    public function downloadText(string $url): string
+    {
+        $resolve = $this->assertPublicHttpsUrl($url);
+        $body = '';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml'],
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; LiderSectionImages/1.0; +https://liderws.ru/)',
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_RESOLVE => $resolve,
+            CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > self::MAX_BYTES) {
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        $result = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $contentType = strtolower((string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        if ($result === false || $error !== '') {
+            throw new RuntimeException('Ошибка загрузки страницы: ' . $error);
+        }
+        if ($httpCode !== 200 || $body === '') {
+            throw new RuntimeException('Страница источника вернула HTTP ' . $httpCode . '.');
+        }
+        if ($contentType !== '' && !str_contains($contentType, 'html')) {
+            throw new RuntimeException('Источник вернул не HTML-документ.');
+        }
+        $text = $this->extractText($body);
+        if ($text === '') {
+            throw new RuntimeException('Не удалось извлечь текст страницы.');
+        }
+
+        return mb_substr($text, 0, self::MAX_TEXT_LENGTH);
+    }
+
+    private function extractText(string $html): string
+    {
+        $html = (string)preg_replace('/<(script|style|noscript|svg)\b[^>]*>.*?<\/\1>/isu', ' ', $html);
+        $html = (string)preg_replace('/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/table)\b[^>]*>/iu', "\n", $html);
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $lines = [];
+        foreach (preg_split('/\r?\n/u', $text) ?: [] as $line) {
+            $line = trim((string)preg_replace('/\s+/u', ' ', $line));
+            if ($line !== '') {
+                $lines[] = $line;
+            }
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function assertPublicHttpsUrl(string $url): array
+    {
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            throw new RuntimeException('Некорректный адрес страницы.');
+        }
+        $parts = parse_url($url);
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host = strtolower((string)($parts['host'] ?? ''));
+        $port = $parts['port'] ?? null;
+        if ($scheme !== 'https' || $host === '' || isset($parts['user']) || ($port !== null && $port !== 443)) {
+            throw new RuntimeException('Разрешена только HTTPS-загрузка публичных страниц.');
+        }
+        $addresses = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : gethostbynamel($host);
+        if (!is_array($addresses) || !$addresses) {
+            throw new RuntimeException('Не удалось определить адрес сайта источника.');
+        }
+        foreach ($addresses as $address) {
+            $publicIp = filter_var(
+                $address,
+                FILTER_VALIDATE_IP,
+                FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+            );
+            if ($publicIp !== false) {
+                return [$host . ':443:' . $address];
+            }
+        }
+
+        throw new RuntimeException('Загрузка страниц из приватной сети запрещена.');
+    }
+}
