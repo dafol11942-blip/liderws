@@ -110,59 +110,28 @@ class ProductValueGenerator
             }
         }
 
+        $aiProposed = 0;
         if ($missing && $this->client !== null) {
             try {
                 $response = $this->requestAiValues($product, $missing, $result['web_sources']);
-                foreach ((array)($response['values'] ?? []) as $aiProperty) {
-                    $code = strtoupper((string)($aiProperty['code'] ?? ''));
-                    if (!isset($missing[$code])) {
-                        continue;
-                    }
-                    try {
-                        $value = $this->normalizeValue(
-                            $aiProperty['value'] ?? null,
-                            $missing[$code]['type'],
-                            $missing[$code]['multiple'],
-                            $missing[$code]['allowed_values'],
-                            true
-                        );
-                        if ($value === []) {
-                            continue;
-                        }
-                        $confidence = (string)($aiProperty['confidence'] ?? 'low');
-                        if (!in_array($confidence, ['high', 'medium', 'low'], true)) {
-                            $confidence = 'low';
-                        }
-                        $result['properties'][$code]['value'] = $value;
-                        $result['properties'][$code]['selected'] = $confidence !== 'low';
-                        $sourceUrl = trim((string)($aiProperty['source_url'] ?? ''));
-                        $sourceScheme = strtolower((string)parse_url($sourceUrl, PHP_URL_SCHEME));
-                        if (!filter_var($sourceUrl, FILTER_VALIDATE_URL)
-                            || !in_array($sourceScheme, ['http', 'https'], true)
-                            || !in_array($sourceUrl, array_column($result['web_sources'], 'url'), true)) {
-                            $sourceUrl = '';
-                        }
-                        $result['properties'][$code]['source'] = $sourceUrl !== '' ? 'web+ai' : 'ai';
-                        $result['properties'][$code]['source_url'] = $sourceUrl;
-                        if ($code === 'COUNTRY_OF_ORIGIN' && $sourceUrl === '') {
-                            $result['properties'][$code]['value'] = null;
-                            $result['properties'][$code]['selected'] = false;
-                            $result['properties'][$code]['source'] = '';
-                            $result['properties'][$code]['evidence'] = 'Нет подтверждения страны производства';
-                            $confidence = 'low';
-                        }
-                        $result['properties'][$code]['confidence'] = $confidence;
-                        $result['properties'][$code]['evidence'] = mb_substr(
-                            trim((string)($aiProperty['evidence'] ?? '')),
-                            0,
-                            300
-                        );
-                    } catch (RuntimeException) {
-                        continue;
-                    }
-                }
+                $aiProposed = $this->applyAiResponse($result, $missing, $response);
             } catch (Throwable $e) {
                 $result['errors'][] = $e->getMessage();
+            }
+            if ($aiProposed === 0 && $this->hasFullPageSources($result['web_sources'])) {
+                try {
+                    $response = $this->requestAiValues(
+                        $product,
+                        $missing,
+                        $this->getSnippetSources($result['web_sources'])
+                    );
+                    $aiProposed = $this->applyAiResponse($result, $missing, $response);
+                    if ($aiProposed > 0) {
+                        $result['errors'] = [];
+                    }
+                } catch (Throwable $e) {
+                    $result['errors'][] = $e->getMessage();
+                }
             }
         }
 
@@ -178,6 +147,89 @@ class ProductValueGenerator
             (array)$draftProperty['allowed_values'],
             true
         );
+    }
+
+    private function applyAiResponse(array &$result, array $missing, array $response): int
+    {
+        $proposed = 0;
+        foreach ((array)($response['values'] ?? []) as $aiProperty) {
+            $code = strtoupper((string)($aiProperty['code'] ?? ''));
+            if (!isset($missing[$code])) {
+                continue;
+            }
+            try {
+                $value = $this->normalizeValue(
+                    $aiProperty['value'] ?? null,
+                    $missing[$code]['type'],
+                    $missing[$code]['multiple'],
+                    $missing[$code]['allowed_values'],
+                    true
+                );
+                if ($value === null || $value === []) {
+                    continue;
+                }
+                $confidence = (string)($aiProperty['confidence'] ?? 'low');
+                if (!in_array($confidence, ['high', 'medium', 'low'], true)) {
+                    $confidence = 'low';
+                }
+                $sourceUrl = trim((string)($aiProperty['source_url'] ?? ''));
+                $sourceScheme = strtolower((string)parse_url($sourceUrl, PHP_URL_SCHEME));
+                if (!filter_var($sourceUrl, FILTER_VALIDATE_URL)
+                    || !in_array($sourceScheme, ['http', 'https'], true)
+                    || !in_array($sourceUrl, array_column($result['web_sources'], 'url'), true)) {
+                    $sourceUrl = '';
+                }
+                $result['properties'][$code]['value'] = $value;
+                $result['properties'][$code]['selected'] = $confidence !== 'low';
+                $result['properties'][$code]['source'] = $sourceUrl !== '' ? 'web+ai' : 'ai';
+                $result['properties'][$code]['source_url'] = $sourceUrl;
+                $result['properties'][$code]['confidence'] = $confidence;
+                $result['properties'][$code]['evidence'] = mb_substr(
+                    trim((string)($aiProperty['evidence'] ?? '')),
+                    0,
+                    300
+                );
+                if ($code === 'COUNTRY_OF_ORIGIN' && $sourceUrl === '') {
+                    $result['properties'][$code]['value'] = null;
+                    $result['properties'][$code]['selected'] = false;
+                    $result['properties'][$code]['source'] = '';
+                    $result['properties'][$code]['evidence'] = 'Нет подтверждения страны производства';
+                    $result['properties'][$code]['confidence'] = 'low';
+                    continue;
+                }
+                if ($confidence !== 'low') {
+                    $proposed++;
+                }
+            } catch (RuntimeException) {
+                continue;
+            }
+        }
+
+        return $proposed;
+    }
+
+    private function hasFullPageSources(array $sources): bool
+    {
+        foreach ($sources as $source) {
+            if (($source['content_type'] ?? '') === 'full_page') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function getSnippetSources(array $sources): array
+    {
+        foreach ($sources as &$source) {
+            if (isset($source['snippet_text'])) {
+                $source['text'] = $source['snippet_text'];
+            }
+            $source['content_type'] = 'snippet';
+        }
+        unset($source);
+
+        return $sources;
     }
 
     private function requestAiValues(array $product, array $missing, array $webSources): array
@@ -260,10 +312,11 @@ PROMPT;
 
         $enriched = 0;
         foreach ($sources as &$source) {
-            if ($enriched >= 2) {
+            if ($enriched >= 1) {
                 break;
             }
             try {
+                $source['snippet_text'] = $source['text'];
                 $source['text'] = $this->pageDownloader->downloadText((string)$source['url']);
                 $source['content_type'] = 'full_page';
                 $enriched++;

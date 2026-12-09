@@ -1714,7 +1714,9 @@ if ($successes) {
                     progress.value = completed;
                     var row = valueForm.querySelector('[data-value-product-row="' + productId + '"]');
                     if (row) {
-                        row.querySelector('[data-value-draft-status]').textContent = 'Предложено: ' + (data.proposed || 0);
+                        row.querySelector('[data-value-draft-status]').textContent = data.errors && data.errors.length
+                            ? 'Ошибка API — повторить'
+                            : 'Предложено: ' + (data.proposed || 0);
                     }
                     if (data.errors && data.errors.length) {
                         queueErrors = queueErrors.concat(data.errors);

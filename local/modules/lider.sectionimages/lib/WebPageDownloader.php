@@ -7,7 +7,7 @@ use RuntimeException;
 class WebPageDownloader
 {
     private const MAX_BYTES = 2097152;
-    private const MAX_TEXT_LENGTH = 30000;
+    private const MAX_TEXT_LENGTH = 15000;
 
     public function downloadText(string $url): string
     {
