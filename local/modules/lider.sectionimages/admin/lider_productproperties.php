@@ -64,7 +64,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_bitrix_sessid()) {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
-        if ($action === 'delete_values') {
+        if ($action === 'bulk_apply_values') {
+            $categoryId = (string)($_POST['category_id'] ?? '');
+            $productIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['apply_product_ids'] ?? [])))));
+            if (!$productIds) {
+                $errors[] = 'Выберите черновики товаров для записи.';
+            } elseif (count($productIds) > 50) {
+                $errors[] = 'За один запуск можно записать не более 50 черновиков.';
+            } else {
+                @set_time_limit(300);
+                $applier = new ProductValueApplier(new PropertyRepository());
+                $totals = ['written' => 0, 'existing' => 0, 'errors' => 0, 'products' => 0];
+                foreach ($productIds as $productId) {
+                    $draft = $valueStore->get($productId);
+                    if (!$draft || (string)($draft['category_id'] ?? '') !== $categoryId) {
+                        $errors[] = 'Черновик товара #' . $productId . ' не найден в текущей категории.';
+                        continue;
+                    }
+                    try {
+                        $report = $applier->apply($draft, (int)$USER->GetID());
+                        $draft['last_apply_report'] = $report;
+                        $valueStore->put($productId, $draft);
+                        $totals['written'] += count($report['written']);
+                        $totals['existing'] += count($report['existing']);
+                        $totals['errors'] += count($report['errors']);
+                        $totals['products']++;
+                        foreach ($report['errors'] as $error) {
+                            $errors[] = 'Товар «' . $draft['product']['NAME'] . '»: ' . $error;
+                        }
+                    } catch (Throwable $e) {
+                        $errors[] = 'Товар «' . $draft['product']['NAME'] . '»: ' . $e->getMessage();
+                    }
+                }
+                $successes[] = 'Массовая запись завершена: товаров ' . $totals['products']
+                    . ', записано значений ' . $totals['written'] . ', уже заполнено '
+                    . $totals['existing'] . ', ошибок ' . $totals['errors'] . '.';
+            }
+        } elseif ($action === 'delete_values') {
             $productId = (int)($_POST['product_id'] ?? 0);
             $draft = $productId > 0 ? $valueStore->get($productId) : null;
             if ($draft) {
@@ -367,7 +403,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirectTab = match (true) {
         $action === 'classify' => 'classification',
         $action === 'save_ai_settings' => 'settings',
-        $action === 'save_values' || $action === 'apply_values' || $action === 'delete_values' || $action === 'clear_values' => 'values',
+        in_array($action, ['save_values', 'apply_values', 'delete_values', 'clear_values', 'bulk_apply_values'], true) => 'values',
         $action === 'save_schema' || str_starts_with($action, 'delete_schema:') => 'schemas',
         default => $activeTab,
     };
@@ -864,8 +900,8 @@ if ($successes) {
                 <div class="lpp-muted" id="lpp-value-queue-status" aria-live="polite"></div>
             </div>
             <div class="lpp-toolbar">
-                <button class="adm-btn adm-btn-green" id="lpp-value-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать значения (до 5 товаров)</button>
-                <button class="adm-btn" id="lpp-value-select-first" type="button">Выбрать первые 5</button>
+                <button class="adm-btn adm-btn-green" id="lpp-value-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать значения (до 50 товаров)</button>
+                <button class="adm-btn" id="lpp-value-select-first" type="button">Выбрать первые 50</button>
                 <button class="adm-btn" id="lpp-value-select-none" type="button">Снять выбор</button>
             </div>
             <table class="adm-list-table" style="width:100%">
@@ -892,6 +928,22 @@ if ($successes) {
             <input type="hidden" name="category_id" value="<?= $h($valueCategoryId) ?>">
             <input class="adm-btn" type="submit" value="Очистить черновики категории">
         </form>
+        <?php $bulkDraftCount = 0; ?>
+        <?php foreach ($valueProducts as $productId => $product): ?>
+            <?php if (!empty($valueDrafts[$productId]) && array_filter($valueDrafts[$productId]['properties'], static fn(array $property): bool => !empty($property['selected']))) $bulkDraftCount++; ?>
+        <?php endforeach; ?>
+        <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" id="lpp-bulk-apply-form"
+              onsubmit="return confirm('Записать значения из выбранных черновиков? Уже заполненные свойства будут пропущены.')">
+            <?= bitrix_sessid_post() ?>
+            <input type="hidden" name="action" value="bulk_apply_values">
+            <input type="hidden" name="category_id" value="<?= $h($valueCategoryId) ?>">
+            <div class="lpp-toolbar">
+                <input class="adm-btn adm-btn-green" type="submit" value="Записать выбранные черновики" <?= $bulkDraftCount === 0 ? 'disabled' : '' ?>>
+                <button class="adm-btn" id="lpp-bulk-select-all" type="button">Выбрать все черновики</button>
+                <button class="adm-btn" id="lpp-bulk-select-none" type="button">Снять выбор</button>
+                <span class="lpp-muted">Готовых к записи: <?= $bulkDraftCount ?>. До 50 за запуск. Сначала сохраните ручные правки в отдельных черновиках.</span>
+            </div>
+        </form>
     <?php endif; ?>
 </div>
 
@@ -900,7 +952,11 @@ if ($successes) {
     <?php $draft = $valueDrafts[$productId]; ?>
     <?php $selectedCount = count(array_filter($draft['properties'], static fn(array $property): bool => !empty($property['selected']))); ?>
     <div class="lpp-panel">
-        <h2><?= $h($product['NAME']) ?> <span class="lpp-muted">(#<?= (int)$productId ?>)</span></h2>
+        <h2>
+            <input class="lpp-bulk-product" type="checkbox" name="apply_product_ids[]" value="<?= (int)$productId ?>"
+                   form="lpp-bulk-apply-form" <?= $selectedCount === 0 ? 'disabled' : '' ?> title="Выбрать для массовой записи">
+            <?= $h($product['NAME']) ?> <span class="lpp-muted">(#<?= (int)$productId ?>)</span>
+        </h2>
         <form method="post" action="<?= $h($actionUrl) ?>#lpp-values">
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="save_values">
@@ -1368,7 +1424,7 @@ if ($successes) {
         var valueSelectFirst = document.getElementById('lpp-value-select-first');
         var valueSelectNone = document.getElementById('lpp-value-select-none');
         valueSelectFirst.addEventListener('click', function () {
-            valueCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 5; });
+            valueCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
         });
         valueSelectNone.addEventListener('click', function () {
             valueCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
@@ -1385,14 +1441,14 @@ if ($successes) {
             var status = document.getElementById('lpp-value-queue-status');
             var progress = document.getElementById('lpp-value-queue-progress');
             queue.style.display = 'block';
-            if (selected.length === 0 || selected.length > 5) {
+            if (selected.length === 0 || selected.length > 50) {
                 title.textContent = selected.length === 0
                     ? 'Выберите хотя бы один товар.'
-                    : 'За один запуск можно выбрать не более 5 товаров.';
+                    : 'За один запуск можно выбрать не более 50 товаров.';
                 status.textContent = '';
                 return;
             }
-            if (!window.confirm('Сформировать значения свойств через правила и ИИ? Существующие черновики выбранных товаров будут заменены.')) {
+            if (!window.confirm('Сформировать значения для ' + selected.length + ' товаров? На каждый товар потребуется до 3 запросов Brave и 1 запрос Kimi. Существующие черновики будут заменены.')) {
                 queue.style.display = 'none';
                 return;
             }
@@ -1478,6 +1534,32 @@ if ($successes) {
                 });
             };
             runNextValue(0);
+        });
+    }
+
+    var bulkApplyForm = document.getElementById('lpp-bulk-apply-form');
+    if (bulkApplyForm) {
+        var bulkCheckboxes = Array.prototype.slice.call(document.querySelectorAll('.lpp-bulk-product'));
+        var bulkSelectAll = document.getElementById('lpp-bulk-select-all');
+        var bulkSelectNone = document.getElementById('lpp-bulk-select-none');
+        bulkSelectAll.addEventListener('click', function () {
+            bulkCheckboxes.forEach(function (checkbox) {
+                if (!checkbox.disabled) {
+                    checkbox.checked = true;
+                }
+            });
+        });
+        bulkSelectNone.addEventListener('click', function () {
+            bulkCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
+        });
+        bulkApplyForm.addEventListener('submit', function (event) {
+            var selected = bulkCheckboxes.filter(function (checkbox) { return checkbox.checked; });
+            if (selected.length === 0 || selected.length > 50) {
+                event.preventDefault();
+                window.alert(selected.length === 0
+                    ? 'Выберите хотя бы один черновик.'
+                    : 'За один запуск можно записать не более 50 черновиков.');
+            }
         });
     }
 })();
