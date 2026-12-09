@@ -26,6 +26,7 @@ $criteria = [
     'image_mode' => $imageMode,
     'classification_mode' => (string)($_GET['classification_mode'] ?? 'pending'),
     'category_filter' => (string)($_GET['category_filter'] ?? 'pending'),
+    'value_status' => (string)($_GET['value_status'] ?? 'pending'),
     'page' => max(1, (int)($_GET['page'] ?? 1)),
 ];
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
@@ -573,6 +574,22 @@ if ($valueCategoryId !== '') {
     }
 }
 $valueDrafts = $valueStore->all();
+if (!in_array($criteria['value_status'], ['pending', 'applied', 'all'], true)) {
+    $criteria['value_status'] = 'pending';
+}
+$isDraftApplied = static function (array $draft): bool {
+    $report = $draft['last_apply_report'] ?? null;
+    return is_array($report) && empty($report['errors'])
+        && (!empty($report['written']) || !empty($report['existing']));
+};
+if ($criteria['value_status'] !== 'all') {
+    $valueProducts = array_filter($valueProducts, function (array $product) use ($valueDrafts, $isDraftApplied, $criteria): bool {
+        $draft = $valueDrafts[(int)$product['ID']] ?? null;
+        $applied = is_array($draft) && $isDraftApplied($draft);
+
+        return $criteria['value_status'] === 'applied' ? $applied : !$applied;
+    });
+}
 
 $branches = defined('CATALOG_BRANCHES') ? constant('CATALOG_BRANCHES') : [
     'vaz' => ['id' => 55, 'name' => 'ВАЗ'],
@@ -974,6 +991,12 @@ if ($successes) {
                         <option value="<?= $h($categoryId) ?>" <?= $valueCategoryId === $categoryId ? 'selected' : '' ?>><?= $h($schema['category_name']) ?></option>
                     <?php endforeach; ?>
                 </select>
+                <label for="lpp-value-status">Показать</label>
+                <select class="adm-input" id="lpp-value-status" name="value_status" onchange="this.form.submit()">
+                    <option value="pending" <?= $criteria['value_status'] === 'pending' ? 'selected' : '' ?>>К записи</option>
+                    <option value="applied" <?= $criteria['value_status'] === 'applied' ? 'selected' : '' ?>>Записанные</option>
+                    <option value="all" <?= $criteria['value_status'] === 'all' ? 'selected' : '' ?>>Все черновики</option>
+                </select>
                 <noscript><input class="adm-btn" type="submit" value="Показать"></noscript>
             </div>
         </form>
@@ -1020,6 +1043,7 @@ if ($successes) {
         <?php foreach ($valueProducts as $productId => $product): ?>
             <?php if (!empty($valueDrafts[$productId]) && array_filter($valueDrafts[$productId]['properties'], static fn(array $property): bool => !empty($property['selected']))) $bulkDraftCount++; ?>
         <?php endforeach; ?>
+        <?php if ($criteria['value_status'] === 'pending'): ?>
         <form method="post" action="<?= $h($actionUrl) ?>#lpp-values" id="lpp-bulk-apply-form"
               onsubmit="return confirm('Записать значения из выбранных черновиков? Уже заполненные свойства будут пропущены.')">
             <?= bitrix_sessid_post() ?>
@@ -1032,6 +1056,7 @@ if ($successes) {
                 <span class="lpp-muted">Готовых к записи: <?= $bulkDraftCount ?>. До 50 за запуск. Сначала сохраните ручные правки в отдельных черновиках.</span>
             </div>
         </form>
+        <?php endif; ?>
     <?php endif; ?>
 </div>
 
