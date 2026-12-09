@@ -91,7 +91,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $errors[] = 'Товар «' . $found['product']['NAME'] . '»: ' . $e->getMessage();
                     }
                 }
-                $successes[] = 'Исправлено категорий в черновике: ' . $saved . '. Товары и разделы не изменены.';
+                $successes[] = $saved > 0
+                    ? 'Исправлено категорий в черновике: ' . $saved . '. Товары и разделы не изменены.'
+                    : 'Изменений нет: названия категорий не отличаются от уже сохранённых. Черновик сохранён для следующих этапов.';
             }
         } elseif ($action === 'bulk_apply_values') {
             $categoryId = (string)($_POST['category_id'] ?? '');
@@ -610,7 +612,7 @@ if ($successes) {
 <?php if ($activeTab === 'classification'): ?>
 <div class="lpp-note">
     <strong>Этап 1 — только черновик категорий.</strong> Сначала применяются правила, затем выбранные нераспознанные товары можно отдельно передать ИИ.
-    Категорию любого товара можно исправить вручную. Товары не перемещаются, свойства и их значения не создаются и не изменяются.
+    Категорию любого товара можно исправить вручную. Товары не перемещаются, свойства и их значения не создаются и не изменяются. Обработанные карточки остаются в списке для следующих этапов — повторный поиск категории им не нужен.
 </div>
 <?php endif; ?>
 
@@ -668,8 +670,10 @@ if ($successes) {
                 <input type="hidden" name="action" value="clear">
                 <input class="adm-btn" type="submit" value="Очистить черновик">
             </form>
-            <button class="adm-btn" type="button" id="lpp-select-ai">Выбрать нераспознанные</button>
-            <button class="adm-btn" type="button" id="lpp-unselect-ai">Снять выбор ИИ</button>
+            <?php if ($needsAi > 0): ?>
+                <button class="adm-btn" type="button" id="lpp-select-ai">Выбрать нераспознанные</button>
+                <button class="adm-btn" type="button" id="lpp-unselect-ai">Снять выбор ИИ</button>
+            <?php endif; ?>
         </div>
         <form method="post" action="<?= $h($actionUrl) ?>#lpp-results" id="lpp-draft-form"
               data-queue-url="/local/modules/lider.sectionimages/admin/property_queue.php?lang=<?= LANGUAGE_ID ?>"
@@ -682,11 +686,15 @@ if ($successes) {
             </div>
             <div class="lpp-toolbar">
                 <button class="adm-btn" type="submit" name="action" value="save_categories">Сохранить исправленные категории</button>
-                <button class="adm-btn adm-btn-green" id="lpp-ai-submit" type="submit" name="action" value="classify_ai"
-                        <?= ($aiApiKey === '' || $needsAi === 0) ? 'disabled' : '' ?>>
-                    Обработать ИИ выбранные (до 50)
-                </button>
-                <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки. Текущая пауза между запросами: <?= (int)$aiRequestDelayMs ?> мс; при HTTP 429 выполняется повтор через 65 секунд.</span>
+                <?php if ($needsAi > 0): ?>
+                    <button class="adm-btn adm-btn-green" id="lpp-ai-submit" type="submit" name="action" value="classify_ai"
+                            <?= $aiApiKey === '' ? 'disabled' : '' ?>>
+                        Обработать ИИ выбранные (до 50)
+                    </button>
+                    <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки. Текущая пауза между запросами: <?= (int)$aiRequestDelayMs ?> мс; при HTTP 429 выполняется повтор через 65 секунд.</span>
+                <?php else: ?>
+                    <span class="lpp-muted">Все категории определены. Обработка ИИ не требуется; список сохраняется для вкладок «2. Свойства» и «3. Значения».</span>
+                <?php endif; ?>
             </div>
             <table class="adm-list-table" style="width:100%;margin-top:14px">
                 <thead>
