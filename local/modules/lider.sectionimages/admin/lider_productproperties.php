@@ -43,6 +43,7 @@ $hasEnvironmentModel = is_string($environmentModel) && trim($environmentModel) !
 $aiModel = $hasEnvironmentModel
     ? trim($environmentModel)
     : trim((string)Option::get($moduleId, 'ai_model', OpenAiCompatibleClient::DEFAULT_MODEL));
+$aiRequestDelayMs = (int)Option::get($moduleId, 'ai_request_delay_ms', 1000);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_bitrix_sessid()) {
@@ -61,6 +62,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($newModel === '' || mb_strlen($newModel) > 100) {
                     throw new InvalidArgumentException('Укажите модель ИИ длиной до 100 символов.');
                 }
+                $newRequestDelayMs = filter_var(
+                    $_POST['ai_request_delay_ms'] ?? 1000,
+                    FILTER_VALIDATE_INT,
+                    ['options' => ['min_range' => 0, 'max_range' => 60000]]
+                );
+                if ($newRequestDelayMs === false) {
+                    throw new InvalidArgumentException('Пауза между запросами должна быть целым числом от 0 до 60000 мс.');
+                }
 
                 if (!$hasEnvironmentEndpoint) {
                     Option::set($moduleId, 'ai_endpoint', $newEndpoint);
@@ -70,6 +79,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Option::set($moduleId, 'ai_model', $newModel);
                     $aiModel = $newModel;
                 }
+                Option::set($moduleId, 'ai_request_delay_ms', $newRequestDelayMs);
+                $aiRequestDelayMs = $newRequestDelayMs;
                 if (!$hasEnvironmentKey) {
                     if (!empty($_POST['remove_ai_api_key'])) {
                         Option::delete($moduleId, 'ai_api_key');
@@ -114,12 +125,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (count($selectedIds) > 10) {
                 $errors[] = 'За один запуск ИИ можно обработать не более 10 товаров.';
             } else {
-                @set_time_limit(360);
+                @set_time_limit(1200);
                 try {
-                    $aiClassifier = new AiProductCategoryClassifier(
-                        new OpenAiCompatibleClient($aiApiKey, $aiEndpoint, $aiModel),
-                        $classifier
-                    );
+                    $aiClient = new OpenAiCompatibleClient($aiApiKey, $aiEndpoint, $aiModel, $aiRequestDelayMs);
+                    $aiClassifier = new AiProductCategoryClassifier($aiClient, $classifier);
                     $completedRequests = 0;
                     foreach ($selectedIds as $productId) {
                         $found = $candidateStore->get($productId);
@@ -128,8 +137,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             continue;
                         }
                         if ($completedRequests > 0) {
-                            usleep(300000);
+                            usleep($aiClient->getRequestIntervalMicroseconds());
                         }
+                        $completedRequests++;
                         try {
                             $found['classification'] = $aiClassifier->classify(
                                 (array)$found['product'],
@@ -145,7 +155,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 break;
                             }
                         }
-                        $completedRequests++;
                     }
                 } catch (Throwable $e) {
                     $errors[] = $e->getMessage();
@@ -293,7 +302,7 @@ if ($successes) {
 
 <div class="lpp-panel">
     <h2>Настройки ИИ</h2>
-    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 10 за запуск.</p>
+    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 10 за запуск. Для Kimi Tier 0 рекомендуется пауза 21000 мс, для Tier 1 — 1000 мс.</p>
     <form method="post" action="<?= $h($actionUrl) ?>">
         <?= bitrix_sessid_post() ?>
         <input type="hidden" name="action" value="save_ai_settings">
@@ -302,6 +311,8 @@ if ($successes) {
             <input class="adm-input" id="lpp-ai-endpoint" type="url" name="ai_endpoint" value="<?= $h($aiEndpoint) ?>" size="60" maxlength="500" <?= $hasEnvironmentEndpoint ? 'readonly' : '' ?>>
             <label for="lpp-ai-model">Модель</label>
             <input class="adm-input" id="lpp-ai-model" type="text" name="ai_model" value="<?= $h($aiModel) ?>" size="22" maxlength="100" <?= $hasEnvironmentModel ? 'readonly' : '' ?>>
+            <label for="lpp-ai-delay">Пауза, мс</label>
+            <input class="adm-input" id="lpp-ai-delay" type="number" name="ai_request_delay_ms" value="<?= (int)$aiRequestDelayMs ?>" min="0" max="60000" step="100" style="width:100px">
         </div>
         <?php if ($hasEnvironmentKey): ?>
             <p class="lpp-muted">API-ключ задан через серверную переменную <code>OPENAI_API_KEY</code>.</p>
@@ -351,7 +362,7 @@ if ($successes) {
                         onclick="return confirm('Отправить выбранные товары во внешний API ИИ? Будет выполнено не более 10 запросов.')">
                     Обработать ИИ выбранные (до 10)
                 </button>
-                <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки.</span>
+                <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки. Текущая пауза между запросами: <?= (int)$aiRequestDelayMs ?> мс; при HTTP 429 выполняется повтор через 65 секунд.</span>
             </div>
             <table class="adm-list-table" style="width:100%;margin-top:14px">
                 <thead>

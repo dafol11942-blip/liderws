@@ -12,12 +12,21 @@ class OpenAiCompatibleClient
     private string $apiKey;
     private string $endpoint;
     private string $model;
+    private int $requestIntervalMicroseconds;
 
-    public function __construct(string $apiKey, string $endpoint = self::DEFAULT_ENDPOINT, string $model = self::DEFAULT_MODEL)
-    {
+    public function __construct(
+        string $apiKey,
+        string $endpoint = self::DEFAULT_ENDPOINT,
+        string $model = self::DEFAULT_MODEL,
+        int $requestIntervalMs = 1000
+    ) {
         $this->apiKey = trim($apiKey);
         $this->endpoint = self::validateEndpoint($endpoint);
         $this->model = trim($model);
+        if ($requestIntervalMs < 0 || $requestIntervalMs > 60000) {
+            throw new RuntimeException('Пауза между запросами должна быть от 0 до 60000 мс.');
+        }
+        $this->requestIntervalMicroseconds = $requestIntervalMs * 1000;
         if ($this->apiKey === '') {
             throw new RuntimeException('Не задан API-ключ ИИ.');
         }
@@ -55,6 +64,11 @@ class OpenAiCompatibleClient
         return $endpoint;
     }
 
+    public function getRequestIntervalMicroseconds(): int
+    {
+        return $this->requestIntervalMicroseconds;
+    }
+
     public function completeJson(string $systemPrompt, string $userPrompt): array
     {
         $request = [
@@ -65,7 +79,7 @@ class OpenAiCompatibleClient
                 ['role' => 'user', 'content' => $userPrompt],
             ],
         ];
-        if (preg_match('/^kimi-k3(?:[.\-]|$)/i', $this->model)) {
+        if ($this->isKimiK3()) {
             $request['reasoning_effort'] = 'low';
         } else {
             $request['temperature'] = 0;
@@ -75,36 +89,44 @@ class OpenAiCompatibleClient
             throw new RuntimeException('Не удалось подготовить запрос к ИИ.');
         }
 
-        $ch = curl_init($this->endpoint);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $payload,
-            CURLOPT_HTTPHEADER => [
-                'Accept: application/json',
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $this->apiKey,
-            ],
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-        ]);
-        $response = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
-        curl_close($ch);
+        $attempt = 0;
+        do {
+            $attempt++;
+            $ch = curl_init($this->endpoint);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_HTTPHEADER => [
+                    'Accept: application/json',
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $this->apiKey,
+                ],
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 30,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            ]);
+            $response = curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $error = curl_error($ch);
+            curl_close($ch);
 
-        if ($response === false || $error !== '') {
-            throw new RuntimeException('Ошибка соединения с ИИ: ' . $error);
-        }
-        if ($httpCode !== 200) {
-            $message = $this->readErrorMessage((string)$response);
-            throw new RuntimeException(
-                'API ИИ вернул HTTP ' . $httpCode . ($message !== '' ? ': ' . $message : '.'),
-                $httpCode
-            );
-        }
+            if ($response === false || $error !== '') {
+                throw new RuntimeException('Ошибка соединения с ИИ: ' . $error);
+            }
+            if ($httpCode === 429 && $attempt < 3) {
+                sleep(65);
+                continue;
+            }
+            if ($httpCode !== 200) {
+                $message = $this->readErrorMessage((string)$response);
+                throw new RuntimeException(
+                    'API ИИ вернул HTTP ' . $httpCode . ($message !== '' ? ': ' . $message : '.'),
+                    $httpCode
+                );
+            }
+        } while ($httpCode !== 200);
 
         $data = json_decode((string)$response, true);
         $content = $data['choices'][0]['message']['content'] ?? null;
@@ -118,6 +140,11 @@ class OpenAiCompatibleClient
         }
 
         return $result;
+    }
+
+    private function isKimiK3(): bool
+    {
+        return preg_match('/^kimi-k3(?:[.\-]|$)/i', $this->model) === 1;
     }
 
     private function readErrorMessage(string $response): string
