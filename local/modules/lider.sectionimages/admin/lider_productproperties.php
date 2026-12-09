@@ -13,6 +13,10 @@ global $APPLICATION, $USER;
 
 $imageMode = 'all';
 $sessionKey = 'LIDER_PRODUCT_CLASSIFICATION';
+$activeTab = (string)($_GET['tab'] ?? 'classification');
+if (!in_array($activeTab, ['products', 'classification', 'schemas', 'settings'], true)) {
+    $activeTab = 'classification';
+}
 $criteria = [
     'search' => trim((string)($_GET['search'] ?? '')),
     'branch' => trim((string)($_GET['branch'] ?? '')),
@@ -20,7 +24,7 @@ $criteria = [
     'page' => max(1, (int)($_GET['page'] ?? 1)),
 ];
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
-    ['entity' => 'properties', 'lang' => LANGUAGE_ID],
+    ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $activeTab],
     array_filter($criteria, static fn($value): bool => $value !== '')
 ));
 $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -51,10 +55,10 @@ $aiModel = $hasEnvironmentModel
 $aiRequestDelayMs = (int)Option::get($moduleId, 'ai_request_delay_ms', 1000);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string)($_POST['action'] ?? '');
     if (!check_bitrix_sessid()) {
         $errors[] = 'Сессия истекла. Обновите страницу и повторите действие.';
     } else {
-        $action = (string)($_POST['action'] ?? '');
         if ($action === 'save_schema') {
             $categoryId = (string)($_POST['category_id'] ?? '');
             $schema = preg_match('/^[a-zA-Z0-9_-]{1,100}$/', $categoryId)
@@ -248,7 +252,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'errors' => $errors,
         'successes' => $successes,
     ];
-    LocalRedirect($actionUrl . ($candidateStore->all() ? '#lpp-results' : ''));
+    $redirectTab = match (true) {
+        $action === 'classify' => 'classification',
+        $action === 'save_ai_settings' => 'settings',
+        $action === 'save_schema' || str_starts_with($action, 'delete_schema:') => 'schemas',
+        default => $activeTab,
+    };
+    $redirectUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
+        ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $redirectTab],
+        array_filter($criteria, static fn($value): bool => $value !== '')
+    ));
+    $redirectAnchor = $redirectTab === 'classification' && $candidateStore->all()
+        ? '#lpp-results'
+        : ($redirectTab === 'schemas' ? '#lpp-schemas' : '');
+    LocalRedirect($redirectUrl . $redirectAnchor);
     exit;
 }
 
@@ -273,7 +290,7 @@ if ($criteria['page'] > $pageCount) {
     $criteria['page'] = $pageCount;
 }
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
-    ['entity' => 'properties', 'lang' => LANGUAGE_ID],
+    ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $activeTab],
     array_filter($criteria, static fn($value): bool => $value !== '')
 ));
 $products = $productsRepository->getProducts($criteria);
@@ -327,11 +344,17 @@ $branches = defined('CATALOG_BRANCHES') ? constant('CATALOG_BRANCHES') : [
     'inomarki' => ['id' => 56, 'name' => 'Иномарки'],
     'maslo' => ['id' => 57, 'name' => 'Масла и технические жидкости'],
 ];
-$buildPageUrl = static function (int $pageNumber) use ($APPLICATION, $criteria): string {
+$buildPageUrl = static function (int $pageNumber) use ($APPLICATION, $criteria, $activeTab): string {
     return $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
-        ['entity' => 'properties', 'lang' => LANGUAGE_ID],
+        ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $activeTab],
         $criteria,
         ['page' => $pageNumber]
+    ));
+};
+$buildTabUrl = static function (string $tab) use ($APPLICATION, $criteria): string {
+    return $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
+        ['entity' => 'properties', 'lang' => LANGUAGE_ID, 'tab' => $tab],
+        array_filter($criteria, static fn($value): bool => $value !== '')
     ));
 };
 
@@ -367,14 +390,27 @@ if ($successes) {
 .lpp-confidence--high { color: #25733a; }
 .lpp-confidence--medium { color: #8a6500; }
 .lpp-confidence--review { color: #a33; }
+.lpp-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; border-bottom: 1px solid #c8d4dc; }
+.lpp-tab { display: block; padding: 10px 16px; border: 1px solid #c8d4dc; border-bottom: 0; border-radius: 4px 4px 0 0; background: #eef3f6; color: #405766; text-decoration: none; }
+.lpp-tab:hover { background: #fff; color: #1f4156; }
+.lpp-tab--active { background: #fff; color: #1f4156; font-weight: 600; margin-bottom: -1px; padding-bottom: 11px; }
 </style>
 <link rel="stylesheet" href="/local/modules/lider.sectionimages/admin/module.css?v=1.13.0">
 
+<div class="lpp-tabs">
+    <?php foreach (['products' => 'Товары', 'classification' => '1. Категории', 'schemas' => '2. Свойства', 'settings' => 'Настройки'] as $tab => $label): ?>
+        <a class="lpp-tab<?= $activeTab === $tab ? ' lpp-tab--active' : '' ?>" href="<?= $h($buildTabUrl($tab)) ?>" <?= $activeTab === $tab ? 'aria-current="page"' : '' ?>><?= $h($label) ?></a>
+    <?php endforeach; ?>
+</div>
+
+<?php if ($activeTab === 'classification'): ?>
 <div class="lpp-note">
     <strong>Этап 1 — только черновик категорий.</strong> Сначала применяются правила, затем выбранные нераспознанные товары можно отдельно передать ИИ.
     Категорию любого товара можно исправить вручную. Товары не перемещаются, свойства и их значения не создаются и не изменяются.
 </div>
+<?php endif; ?>
 
+<?php if ($activeTab === 'settings'): ?>
 <div class="lpp-panel">
     <h2>Настройки ИИ</h2>
     <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 10 за запуск. Для Kimi Tier 0 рекомендуется пауза 21000 мс, для Tier 1 — 1000 мс.</p>
@@ -407,7 +443,9 @@ if ($successes) {
         <input class="adm-btn" type="submit" value="Сохранить настройки ИИ">
     </form>
 </div>
+<?php endif; ?>
 
+<?php if ($activeTab === 'classification'): ?>
 <?php if ($foundProducts): ?>
     <div class="lpp-panel" id="lpp-results">
         <h2>Черновик классификации <span class="lpp-muted">(<?= count($foundProducts) ?>)</span></h2>
@@ -494,7 +532,9 @@ if ($successes) {
         </datalist>
     </div>
 <?php endif; ?>
+<?php endif; ?>
 
+<?php if ($activeTab === 'schemas'): ?>
 <div class="lpp-panel" id="lpp-schemas">
     <h2>Этап 2 — шаблоны свойств</h2>
     <p class="lpp-muted">ИИ предложит свойства по пяти товарам-примером и существующим определениям инфоблоков. Генерация и редактирование изменяют только черновик; свойства в инфоблоках не создаются.</p>
@@ -611,12 +651,15 @@ if ($successes) {
         <td><span class="lpp-muted">Совпадение будет проверено при сохранении</span></td>
     </tr>
 </template>
+<?php endif; ?>
 
+<?php if ($activeTab === 'products'): ?>
 <div class="lpp-panel">
     <h2>Найти товары</h2>
     <form method="get" action="<?= $h($APPLICATION->GetCurPage()) ?>">
         <input type="hidden" name="entity" value="properties">
         <input type="hidden" name="lang" value="<?= $h(LANGUAGE_ID) ?>">
+        <input type="hidden" name="tab" value="products">
         <div class="lpp-toolbar">
             <label for="lpp-search">ID, название, бренд или артикул</label>
             <input class="adm-input" id="lpp-search" type="search" name="search" value="<?= $h($criteria['search']) ?>" size="45" maxlength="300">
@@ -684,6 +727,7 @@ if ($successes) {
         </form>
     <?php endif; ?>
 </div>
+<?php endif; ?>
 
 <script>
 (function () {
