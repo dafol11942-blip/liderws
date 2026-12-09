@@ -98,6 +98,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ? 'Исправлено категорий в черновике: ' . $saved . '. Товары и разделы не изменены.'
                     : 'Изменений нет: названия категорий не отличаются от уже сохранённых. Черновик сохранён для следующих этапов.';
             }
+        } elseif ($action === 'bulk_delete_values') {
+            $categoryId = (string)($_POST['category_id'] ?? '');
+            $productIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['apply_product_ids'] ?? [])))));
+            if (!$productIds) {
+                $errors[] = 'Выберите черновики товаров для удаления.';
+            } elseif (count($productIds) > 50) {
+                $errors[] = 'За один запуск можно удалить не более 50 черновиков.';
+            } else {
+                $removed = 0;
+                foreach ($productIds as $productId) {
+                    $draft = $valueStore->get($productId);
+                    if ($draft && (string)($draft['category_id'] ?? '') === $categoryId) {
+                        $valueStore->remove($productId);
+                        $removed++;
+                    }
+                }
+                $successes[] = 'Удалено черновиков для повторной обработки: ' . $removed . '. Карточки товаров не изменены.';
+            }
         } elseif ($action === 'bulk_apply_values') {
             $categoryId = (string)($_POST['category_id'] ?? '');
             $productIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['apply_product_ids'] ?? [])))));
@@ -438,7 +456,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirectTab = match (true) {
         $action === 'classify' => 'classification',
         $action === 'save_ai_settings' => 'settings',
-        in_array($action, ['save_values', 'apply_values', 'delete_values', 'bulk_apply_values'], true) => 'publish',
+        in_array($action, ['save_values', 'apply_values', 'delete_values', 'bulk_apply_values', 'bulk_delete_values'], true) => 'publish',
         $action === 'clear_values' => 'values',
         $action === 'save_schema' || str_starts_with($action, 'delete_schema:') => 'schemas',
         default => $activeTab,
@@ -1085,12 +1103,12 @@ if ($successes) {
     <?php endforeach; ?>
     <?php if ($criteria['value_status'] === 'pending'): ?>
         <form method="post" action="<?= $h($actionUrl) ?>#lpp-publish" id="lpp-bulk-apply-form"
-              onsubmit="return confirm('Записать значения из выбранных черновиков? Уже заполненные свойства будут пропущены.')">
+              onsubmit="return confirm(event.submitter && event.submitter.value === 'bulk_delete_values' ? 'Удалить выбранные черновики для повторной обработки? Карточки товаров не изменятся.' : 'Записать значения из выбранных черновиков? Уже заполненные свойства будут пропущены.')">
             <?= bitrix_sessid_post() ?>
-            <input type="hidden" name="action" value="bulk_apply_values">
             <input type="hidden" name="category_id" value="<?= $h($valueCategoryId) ?>">
             <div class="lpp-toolbar">
-                <input class="adm-btn adm-btn-green" type="submit" value="Записать выбранные черновики" <?= $bulkDraftCount === 0 ? 'disabled' : '' ?>>
+                <button class="adm-btn adm-btn-green" type="submit" name="action" value="bulk_apply_values" <?= $bulkDraftCount === 0 ? 'disabled' : '' ?>>Записать выбранные черновики</button>
+                <button class="adm-btn" type="submit" name="action" value="bulk_delete_values">Удалить выбранные черновики</button>
                 <button class="adm-btn" id="lpp-bulk-select-all" type="button">Выбрать все черновики</button>
                 <button class="adm-btn" id="lpp-bulk-select-none" type="button">Снять выбор</button>
                 <span class="lpp-muted">Готовых к записи: <?= $bulkDraftCount ?>. До 50 за запуск. Сначала сохраните ручные правки в отдельных черновиках.</span>
