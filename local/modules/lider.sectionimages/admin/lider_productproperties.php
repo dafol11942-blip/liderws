@@ -68,8 +68,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         if ($action === 'save_categories') {
             $categoryNames = (array)($_POST['category_names'] ?? []);
-            if (count($categoryNames) > 50) {
-                $errors[] = 'За один запуск можно сохранить не более 50 категорий товаров.';
+            if (count($categoryNames) > 200) {
+                $errors[] = 'За один запуск можно сохранить не более 200 категорий товаров.';
             } else {
                 $saved = 0;
                 foreach ($candidateStore->all() as $productId => $found) {
@@ -355,8 +355,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errors[] = 'Сначала укажите API-ключ ИИ в настройках.';
             } elseif (!$selectedIds) {
                 $errors[] = 'Выберите нераспознанные товары для обработки ИИ.';
-            } elseif (count($selectedIds) > 50) {
-                $errors[] = 'За один запуск ИИ можно обработать не более 50 товаров.';
+            } elseif (count($selectedIds) > 200) {
+                $errors[] = 'За один запуск ИИ можно обработать не более 200 товаров.';
             } else {
                 @set_time_limit(1200);
                 try {
@@ -400,9 +400,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $selectedIds = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['product_ids'] ?? [])))));
             if (!$selectedIds) {
                 $errors[] = 'Выберите хотя бы один товар.';
-            } elseif (count($selectedIds) > 50) {
-                $errors[] = 'За один запуск можно классифицировать не более 50 товаров.';
+            } elseif (count($selectedIds) > 200) {
+                $errors[] = 'За один запуск можно классифицировать не более 200 товаров.';
             } else {
+                @set_time_limit(300);
                 foreach ($selectedIds as $productId) {
                     $product = $productsRepository->getProduct($productId, 'all');
                     if (!$product) {
@@ -652,7 +653,7 @@ if ($successes) {
 <?php if ($activeTab === 'settings'): ?>
 <div class="lpp-panel">
     <h2>Настройки ИИ</h2>
-    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 50 за запуск. Для Kimi Tier 0 рекомендуется пауза 21000 мс, для Tier 1 — 1000 мс.</p>
+    <p class="lpp-muted">Поддерживается OpenAI-совместимый Chat Completions API. Запросы отправляются только по кнопке для выбранных нераспознанных товаров, не более 200 за запуск. Для Kimi Tier 0 рекомендуется пауза 21000 мс, для Tier 1 — 1000 мс.</p>
     <form method="post" action="<?= $h($actionUrl) ?>">
         <?= bitrix_sessid_post() ?>
         <input type="hidden" name="action" value="save_ai_settings">
@@ -734,7 +735,7 @@ if ($successes) {
                 <?php if ($displayedNeedsAi > 0): ?>
                     <button class="adm-btn adm-btn-green" id="lpp-ai-submit" type="submit" name="action" value="classify_ai"
                             <?= $aiApiKey === '' ? 'disabled' : '' ?>>
-                        Обработать ИИ выбранные (до 50)
+                        Обработать ИИ выбранные (до 200)
                     </button>
                     <span class="lpp-muted">Для выбора доступны только товары без категории. Результат ИИ остаётся черновиком и требует проверки. Текущая пауза между запросами: <?= (int)$aiRequestDelayMs ?> мс; при HTTP 429 выполняется повтор через 65 секунд.</span>
                 <?php else: ?>
@@ -1162,8 +1163,8 @@ if ($successes) {
             <?= bitrix_sessid_post() ?>
             <input type="hidden" name="action" value="classify">
             <div class="lpp-toolbar">
-                <input class="adm-btn adm-btn-green" type="submit" value="Классифицировать выбранные (до 50)">
-                <button class="adm-btn" type="button" id="lpp-select-first">Выбрать первые 50</button>
+                <input class="adm-btn adm-btn-green" type="submit" value="Классифицировать выбранные (до 200)">
+                <button class="adm-btn" type="button" id="lpp-select-first">Выбрать первые 200</button>
                 <button class="adm-btn" type="button" id="lpp-select-none">Снять выбор</button>
                 <span class="lpp-muted">Повторный запуск заменяет только черновик выбранного товара.</span>
             </div>
@@ -1203,7 +1204,7 @@ if ($successes) {
     var none = document.getElementById('lpp-select-none');
     if (first) {
         first.addEventListener('click', function () {
-            checkboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
+            checkboxes.forEach(function (checkbox, index) { checkbox.checked = index < 200; });
         });
     }
     if (none) {
@@ -1217,7 +1218,7 @@ if ($successes) {
     var unselectAi = document.getElementById('lpp-unselect-ai');
     if (selectAi) {
         selectAi.addEventListener('click', function () {
-            aiCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
+            aiCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 200; });
         });
     }
     if (unselectAi) {
@@ -1254,10 +1255,10 @@ if ($successes) {
             var status = document.getElementById('lpp-ai-queue-status');
             var progress = document.getElementById('lpp-ai-queue-progress');
             queue.style.display = 'block';
-            if (selected.length === 0 || selected.length > 50) {
+            if (selected.length === 0 || selected.length > 200) {
                 title.textContent = selected.length === 0
                     ? 'Выберите нераспознанные товары.'
-                    : 'За один запуск можно выбрать не более 50 товаров.';
+                    : 'За один запуск можно выбрать не более 200 товаров.';
                 status.textContent = '';
                 return;
             }
