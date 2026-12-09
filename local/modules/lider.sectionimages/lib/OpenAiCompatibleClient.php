@@ -103,7 +103,7 @@ class OpenAiCompatibleClient
                     'Authorization: Bearer ' . $this->apiKey,
                 ],
                 CURLOPT_CONNECTTIMEOUT => 5,
-                CURLOPT_TIMEOUT => 30,
+                CURLOPT_TIMEOUT => $this->isKimiK3() ? 50 : 30,
                 CURLOPT_FOLLOWLOCATION => false,
                 CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             ]);

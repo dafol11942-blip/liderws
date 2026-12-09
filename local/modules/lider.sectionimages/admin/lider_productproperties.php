@@ -1013,20 +1013,27 @@ if ($successes) {
             <div class="lpp-toolbar">
                 <button class="adm-btn adm-btn-green" id="lpp-value-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать значения (до 50 товаров)</button>
                 <button class="adm-btn" id="lpp-value-select-first" type="button">Выбрать первые 50</button>
+                <button class="adm-btn" id="lpp-value-select-errors" type="button">Выбрать с ошибками</button>
                 <button class="adm-btn" id="lpp-value-select-none" type="button">Снять выбор</button>
             </div>
             <table class="adm-list-table" style="width:100%">
                 <thead><tr class="adm-list-table-header"><td style="width:35px"></td><td>Товар</td><td style="width:180px">Бренд</td><td style="width:180px">Артикул</td><td style="width:90px">ID</td><td style="width:160px">Черновик</td></tr></thead>
                 <tbody>
                 <?php foreach ($valueProducts as $productId => $product): ?>
-                    <tr data-value-product-row="<?= (int)$productId ?>">
+                    <tr data-value-product-row="<?= (int)$productId ?>" data-has-error="<?= !empty($valueDrafts[$productId]['errors']) ? '1' : '0' ?>">
                         <td><input class="lpp-value-product" type="checkbox" value="<?= (int)$productId ?>"></td>
                         <td><?= $h($product['NAME']) ?></td>
                         <td><?= $h($product['BRAND']) ?></td>
                         <td><?= $h($product['ARTICLE']) ?></td>
                         <td><?= (int)$productId ?></td>
                         <td data-value-draft-status>
-                            <?= isset($valueDrafts[$productId]) ? 'Черновик готов' : '<span class="lpp-muted">Не сформирован</span>' ?>
+                            <?php if (!empty($valueDrafts[$productId]['errors'])): ?>
+                                <span class="lpp-confidence--review">Есть ошибка API — повторить</span>
+                            <?php elseif (isset($valueDrafts[$productId])): ?>
+                                Черновик готов
+                            <?php else: ?>
+                                <span class="lpp-muted">Не сформирован</span>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -1540,9 +1547,15 @@ if ($successes) {
     if (valueForm && valueSubmit && window.fetch && window.URLSearchParams) {
         var valueCheckboxes = Array.prototype.slice.call(valueForm.querySelectorAll('.lpp-value-product'));
         var valueSelectFirst = document.getElementById('lpp-value-select-first');
+        var valueSelectErrors = document.getElementById('lpp-value-select-errors');
         var valueSelectNone = document.getElementById('lpp-value-select-none');
         valueSelectFirst.addEventListener('click', function () {
             valueCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
+        });
+        valueSelectErrors.addEventListener('click', function () {
+            valueCheckboxes.forEach(function (checkbox) {
+                checkbox.checked = checkbox.closest('tr').dataset.hasError === '1';
+            });
         });
         valueSelectNone.addEventListener('click', function () {
             valueCheckboxes.forEach(function (checkbox) { checkbox.checked = false; });
