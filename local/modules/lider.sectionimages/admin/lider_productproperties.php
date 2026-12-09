@@ -25,6 +25,7 @@ $criteria = [
     'branch' => trim((string)($_GET['branch'] ?? '')),
     'image_mode' => $imageMode,
     'classification_mode' => (string)($_GET['classification_mode'] ?? 'pending'),
+    'category_filter' => (string)($_GET['category_filter'] ?? 'pending'),
     'page' => max(1, (int)($_GET['page'] ?? 1)),
 ];
 $actionUrl = $APPLICATION->GetCurPage() . '?' . http_build_query(array_merge(
@@ -500,6 +501,24 @@ foreach ($products as $product) {
     );
 }
 $foundProducts = $candidateStore->all();
+if (!in_array($criteria['category_filter'], ['pending', 'classified', 'all'], true)) {
+    $criteria['category_filter'] = 'pending';
+}
+$displayedProducts = [];
+$displayedNeedsAi = 0;
+foreach ($foundProducts as $productId => $found) {
+    $needsAi = !empty($found['classification']['needs_ai']);
+    if ($criteria['category_filter'] === 'pending' && !$needsAi) {
+        continue;
+    }
+    if ($criteria['category_filter'] === 'classified' && $needsAi) {
+        continue;
+    }
+    $displayedProducts[$productId] = $found;
+    if ($needsAi) {
+        $displayedNeedsAi++;
+    }
+}
 $categoryStats = [];
 $sourceStats = ['rules' => 0, 'manual' => 0, 'ai' => 0];
 $needsAi = 0;
@@ -673,6 +692,18 @@ if ($successes) {
             По правилам: <?= $sourceStats['rules'] ?>; исправлено вручную: <?= $sourceStats['manual'] ?>;
             обработано ИИ: <?= $sourceStats['ai'] ?>; ожидает ИИ или проверки: <?= $needsAi ?>.
         </p>
+        <form method="get" action="<?= $h($APPLICATION->GetCurPage()) ?>" class="lpp-toolbar">
+            <input type="hidden" name="entity" value="properties">
+            <input type="hidden" name="lang" value="<?= $h(LANGUAGE_ID) ?>">
+            <input type="hidden" name="tab" value="classification">
+            <label for="lpp-category-filter">Показать</label>
+            <select class="adm-input" id="lpp-category-filter" name="category_filter" onchange="this.form.submit()">
+                <option value="pending" <?= $criteria['category_filter'] === 'pending' ? 'selected' : '' ?>>Ожидают обработки</option>
+                <option value="classified" <?= $criteria['category_filter'] === 'classified' ? 'selected' : '' ?>>Уже определены</option>
+                <option value="all" <?= $criteria['category_filter'] === 'all' ? 'selected' : '' ?>>Все позиции</option>
+            </select>
+            <noscript><input class="adm-btn" type="submit" value="Показать"></noscript>
+        </form>
         <div class="lpp-stats">
             <?php foreach ($categoryStats as $categoryName => $count): ?>
                 <span class="lpp-stat"><?= $h($categoryName) ?>: <strong><?= (int)$count ?></strong></span>
@@ -684,7 +715,7 @@ if ($successes) {
                 <input type="hidden" name="action" value="clear">
                 <input class="adm-btn" type="submit" value="Очистить черновик">
             </form>
-            <?php if ($needsAi > 0): ?>
+            <?php if ($displayedNeedsAi > 0): ?>
                 <button class="adm-btn" type="button" id="lpp-select-ai">Выбрать нераспознанные</button>
                 <button class="adm-btn" type="button" id="lpp-unselect-ai">Снять выбор ИИ</button>
             <?php endif; ?>
@@ -700,7 +731,7 @@ if ($successes) {
             </div>
             <div class="lpp-toolbar">
                 <button class="adm-btn" type="submit" name="action" value="save_categories">Сохранить исправленные категории</button>
-                <?php if ($needsAi > 0): ?>
+                <?php if ($displayedNeedsAi > 0): ?>
                     <button class="adm-btn adm-btn-green" id="lpp-ai-submit" type="submit" name="action" value="classify_ai"
                             <?= $aiApiKey === '' ? 'disabled' : '' ?>>
                         Обработать ИИ выбранные (до 50)
@@ -710,6 +741,9 @@ if ($successes) {
                     <span class="lpp-muted">Все категории определены. Обработка ИИ не требуется; список сохраняется для вкладок «2. Свойства» и «3. Значения».</span>
                 <?php endif; ?>
             </div>
+            <?php if (!$displayedProducts): ?>
+                <p>В этом режиме позиций нет. Выберите «Уже определены», чтобы увидеть обработанные карточки, или перейдите к шаблонам на вкладке «2. Свойства».</p>
+            <?php else: ?>
             <table class="adm-list-table" style="width:100%;margin-top:14px">
                 <thead>
                 <tr class="adm-list-table-header">
@@ -724,7 +758,7 @@ if ($successes) {
                 </tr>
                 </thead>
                 <tbody>
-                <?php foreach ($foundProducts as $productId => $found): ?>
+                <?php foreach ($displayedProducts as $productId => $found): ?>
                     <?php $product = (array)$found['product']; ?>
                     <?php $classification = (array)$found['classification']; ?>
                     <tr data-product-row="<?= (int)$productId ?>">
@@ -751,6 +785,7 @@ if ($successes) {
                 <?php endforeach; ?>
                 </tbody>
             </table>
+            <?php endif; ?>
         </form>
         <datalist id="lpp-category-names">
             <?php foreach ($classifier->getCategories() as $categoryName): ?>
