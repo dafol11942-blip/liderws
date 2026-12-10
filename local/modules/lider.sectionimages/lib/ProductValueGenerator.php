@@ -3,6 +3,7 @@
 namespace Lider\SectionImages;
 
 use RuntimeException;
+use Throwable;
 
 class ProductValueGenerator
 {

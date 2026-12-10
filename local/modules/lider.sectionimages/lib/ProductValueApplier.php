@@ -6,6 +6,7 @@ use CEventLog;
 use CIBlock;
 use CIBlockElement;
 use RuntimeException;
+use Throwable;
 
 class ProductValueApplier
 {
