@@ -410,17 +410,6 @@ PROMPT;
                 return ['value' => 'Минеральное', 'evidence' => $match[0]];
             }
         }
-        if ($code === 'COUNTRY_OF_ORIGIN') {
-            $countries = [
-                'ЯПОНИЯ' => 'Япония', 'ГЕРМАНИЯ' => 'Германия', 'РОССИЯ' => 'Россия',
-                'БЕЛГИЯ' => 'Бельгия', 'ФРАНЦИЯ' => 'Франция', 'КОРЕЯ' => 'Корея',
-            ];
-            foreach ($countries as $needle => $country) {
-                if (mb_stripos($name, $needle) !== false) {
-                    return ['value' => $country, 'evidence' => $needle];
-                }
-            }
-        }
         if ($code === 'PACKAGE_TYPE' && preg_match('/аэроз/iu', $name, $match)) {
             return ['value' => 'Аэрозоль', 'evidence' => $match[0]];
         }

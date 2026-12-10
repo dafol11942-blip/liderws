@@ -36,6 +36,11 @@ class ProductValueApplier
                     throw new RuntimeException('Свойство не найдено в инфоблоке.');
                 }
                 $code = (string)$definition['CODE'];
+                if ($code === 'COUNTRY_OF_ORIGIN'
+                    && ($property['source'] ?? '') !== 'manual'
+                    && empty($property['source_url'])) {
+                    throw new RuntimeException('Страна производства не записана: нужен источник или ручное подтверждение.');
+                }
                 $current = $this->properties->getElementValues($iblockId, $productId, $code);
                 if ($current) {
                     $report['existing'][] = $code . ': ' . implode(', ', $current);
