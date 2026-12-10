@@ -1037,6 +1037,7 @@ if ($successes) {
                 <button class="adm-btn adm-btn-green" id="lpp-value-submit" type="submit" <?= $aiApiKey === '' ? 'disabled' : '' ?>>Сформировать значения (до 50 товаров)</button>
                 <button class="adm-btn" id="lpp-value-select-first" type="button">Выбрать первые 50</button>
                 <button class="adm-btn" id="lpp-value-select-errors" type="button">Выбрать с ошибками</button>
+                <button class="adm-btn" id="lpp-value-select-pending" type="button">Выбрать незавершённые</button>
                 <button class="adm-btn" id="lpp-value-select-none" type="button">Снять выбор</button>
             </div>
             <table class="adm-list-table" style="width:100%">
@@ -1598,13 +1599,55 @@ if ($successes) {
         var valueCheckboxes = Array.prototype.slice.call(valueForm.querySelectorAll('.lpp-value-product'));
         var valueSelectFirst = document.getElementById('lpp-value-select-first');
         var valueSelectErrors = document.getElementById('lpp-value-select-errors');
+        var valueSelectPending = document.getElementById('lpp-value-select-pending');
         var valueSelectNone = document.getElementById('lpp-value-select-none');
+        var categoryId = valueForm.querySelector('input[name="category_id"]').value;
+        var errorStorageKey = 'lider-value-errors-' + categoryId;
+        var storedErrors = [];
+        try {
+            storedErrors = JSON.parse(window.localStorage.getItem(errorStorageKey) || '[]');
+            if (!Array.isArray(storedErrors)) {
+                storedErrors = [];
+            }
+        } catch (e) {
+            storedErrors = [];
+        }
+        var persistError = function (productId, hasError) {
+            var row = valueForm.querySelector('[data-value-product-row="' + productId + '"]');
+            if (row) {
+                row.dataset.hasError = hasError ? '1' : '0';
+                if (hasError) {
+                    row.querySelector('[data-value-draft-status]').textContent = 'Ошибка API — повторить';
+                }
+            }
+            storedErrors = storedErrors.filter(function (id) { return String(id) !== String(productId); });
+            if (hasError) {
+                storedErrors.push(String(productId));
+            }
+            try {
+                window.localStorage.setItem(errorStorageKey, JSON.stringify(storedErrors));
+            } catch (e) {
+            }
+        };
+        valueCheckboxes.forEach(function (checkbox) {
+            if (storedErrors.map(String).includes(String(checkbox.value))) {
+                persistError(checkbox.value, true);
+            }
+        });
         valueSelectFirst.addEventListener('click', function () {
             valueCheckboxes.forEach(function (checkbox, index) { checkbox.checked = index < 50; });
         });
         valueSelectErrors.addEventListener('click', function () {
             valueCheckboxes.forEach(function (checkbox) {
                 checkbox.checked = checkbox.closest('tr').dataset.hasError === '1';
+            });
+        });
+        valueSelectPending.addEventListener('click', function () {
+            valueCheckboxes.forEach(function (checkbox) {
+                var row = checkbox.closest('tr');
+                var status = row.querySelector('[data-value-draft-status]').textContent.trim();
+                checkbox.checked = row.dataset.hasError === '1'
+                    || (status.indexOf('Предложено:') !== 0 && status !== 'Черновик готов');
             });
         });
         valueSelectNone.addEventListener('click', function () {
@@ -1635,7 +1678,6 @@ if ($successes) {
             }
 
             var sessid = valueForm.querySelector('input[name="sessid"]').value;
-            var categoryId = valueForm.querySelector('input[name="category_id"]').value;
             var delay = Math.max(0, parseInt(valueForm.dataset.requestDelay || '1000', 10));
             var completed = 0;
             valueQueueRunning = true;
@@ -1713,11 +1755,13 @@ if ($successes) {
                     completed++;
                     progress.value = completed;
                     var row = valueForm.querySelector('[data-value-product-row="' + productId + '"]');
+                    var hasApiError = data.errors && data.errors.length > 0;
                     if (row) {
-                        row.querySelector('[data-value-draft-status]').textContent = data.errors && data.errors.length
+                        row.querySelector('[data-value-draft-status]').textContent = hasApiError
                             ? 'Ошибка API — повторить'
                             : 'Предложено: ' + (data.proposed || 0);
                     }
+                    persistError(productId, hasApiError);
                     if (data.errors && data.errors.length) {
                         queueErrors = queueErrors.concat(data.errors);
                     }
@@ -1735,6 +1779,7 @@ if ($successes) {
                     }
                     completed++;
                     progress.value = completed;
+                    persistError(productId, true);
                     queueErrors.push('Товар #' + productId + ': ' + (error.message || 'Ошибка соединения.'));
                     status.textContent = 'Товар #' + productId + ' пропущен после 3 попыток. Продолжаем очередь.';
                     window.setTimeout(function () { runNextValue(index + 1, 1); }, delay);
