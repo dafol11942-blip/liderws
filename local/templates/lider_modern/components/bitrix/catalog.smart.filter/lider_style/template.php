@@ -17,8 +17,10 @@ if (empty($arResult['ITEMS'])) {
         <?php foreach ($arResult['ITEMS'] as $key => $arItem):
     $isRange = isset($arItem['VALUES']['MIN']['VALUE']); // цена или числовое свойство
 
-    // Свойства аккумуляторов — в блоке «Подбор аккумуляторов» над товарами (include/akb_filter.php).
+    // Свойства аккумуляторов и моторных масел — в отдельных блоках подбора над товарами.
     if (strpos((string)($arItem['CODE'] ?? ''), 'AKB_') === 0) continue;
+    $hiddenCodes = array_map('strtoupper', (array)($arParams['HIDE_PROPERTY_CODES'] ?? []));
+    if (in_array(strtoupper((string)($arItem['CODE'] ?? '')), $hiddenCodes, true)) continue;
 
     // Списочные: пропускаем, если нет значений
     if (!$isRange && empty($arItem['VALUES'])) continue;

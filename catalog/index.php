@@ -372,6 +372,11 @@ if (!empty($_REQUEST['arrFilter_P1_MIN']) || !empty($_REQUEST['arrFilter_P1_MAX'
 // этом режиме, поэтому применяем его везде. result_modifier.php остаётся
 // как подстраховка на случай гонки между остатком и кэшем компонента.
 $arrFilter['>=CATALOG_QUANTITY'] = 1;
+
+$oilFilter = null;
+if (!$isElement && $sectionId > 0) {
+    $oilFilter = oilFilterState((int)$iblockId, (int)$sectionId, $_GET, $sectionFilterIds);
+}
 ?>
 <?php if (!$isElement): ?>
 <div class="catalog-layout">
@@ -414,6 +419,7 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
                 "CONVERT_CURRENCY"  => "Y",
                 "CURRENCY_ID"       => "RUB",
                 "DISPLAY_ELEMENT_COUNT" => "Y",
+                "HIDE_PROPERTY_CODES" => $oilFilter ? array_column($oilFilter['FIELDS'], 'CODE') : [],
             ),
             false
         ); ?>
@@ -515,6 +521,10 @@ $arrFilter['>=CATALOG_QUANTITY'] = 1;
             if ($akbFilter) {
                 $arrFilter = array_merge($arrFilter, $akbFilter['FILTER']);
                 echo akbFilterRender($akbFilter);
+            }
+            if ($oilFilter) {
+                $arrFilter = array_merge($arrFilter, $oilFilter['FILTER']);
+                echo oilFilterRender($oilFilter);
             }
             ?>
 

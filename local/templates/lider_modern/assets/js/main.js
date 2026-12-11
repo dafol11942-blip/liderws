@@ -421,21 +421,22 @@ function akbCarInit() {
         loadUrl(window.location.pathname + '?' + params.toString());
     });
 
-    // «Подбор аккумуляторов» над товарами (include/akb_filter.php): свои
-    // параметры akb_*, по кнопке «Подобрать»; умный фильтр сайдбара сохраняется.
-    function akbParams() {
+    // Подборы аккумуляторов и моторных масел над товарами: собственные
+    // параметры akb_*/oil_*, по кнопке «Подобрать»; фильтр сайдбара сохраняется.
+    function finderParams(prefix) {
         var params = currentParams();
         Array.from(params.keys()).forEach(function(key) {
-            if (key.indexOf('akb_') === 0) params.delete(key);
+            if (key.indexOf(prefix) === 0) params.delete(key);
         });
         params.delete('PAGEN_1');
         return params;
     }
 
     mainPanel.addEventListener('submit', function(e) {
-        if (!e.target.matches('.js-akb-form')) return;
+        var isAkb = e.target.matches('.js-akb-form');
+        if (!isAkb && !e.target.matches('.js-oil-form')) return;
         e.preventDefault();
-        var params = akbParams();
+        var params = finderParams(isAkb ? 'akb_' : 'oil_');
         new FormData(e.target).forEach(function(value, key) {
             if (String(value).trim() !== '') params.append(key, value);
         });
@@ -443,9 +444,11 @@ function akbCarInit() {
     });
 
     mainPanel.addEventListener('click', function(e) {
-        if (!e.target.closest('.akb-filter__reset')) return;
+        var reset = e.target.closest('.akb-filter__reset, .oil-filter__reset');
+        if (!reset) return;
         e.preventDefault();
-        loadUrl(window.location.pathname + '?' + akbParams().toString());
+        var prefix = reset.classList.contains('akb-filter__reset') ? 'akb_' : 'oil_';
+        loadUrl(window.location.pathname + '?' + finderParams(prefix).toString());
     });
 
 
@@ -498,6 +501,20 @@ function akbCarInit() {
         }
     });
     document.addEventListener('input', function(e) {
+        var search = e.target.closest('.oil-filter__search');
+        if (search) {
+            var panel = search.closest('.akb-dd__panel');
+            var query = search.value.trim().toLowerCase();
+            var visible = 0;
+            panel.querySelectorAll('.filter__checkbox').forEach(function(label) {
+                var text = label.querySelector('.filter__label').textContent.toLowerCase();
+                var match = !query || text.indexOf(query) !== -1;
+                label.hidden = !match;
+                if (match) visible++;
+            });
+            panel.querySelector('.oil-filter__empty').hidden = visible > 0;
+            return;
+        }
         if (e.target.closest('.akb-filter')) syncRange(e.target);
     });
     document.addEventListener('reset', function(e) {
