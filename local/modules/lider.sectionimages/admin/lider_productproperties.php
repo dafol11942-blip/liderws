@@ -283,7 +283,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $schema['properties'] = $schemaGenerator->normalizeProperties(
                         $properties,
-                        array_map('intval', array_keys($iblockIds))
+                        array_map('intval', array_keys($iblockIds)),
+                        (string)$schema['category_name']
                     );
                     $schema['edited_manually'] = true;
                     $schema['updated_at'] = date('c');
