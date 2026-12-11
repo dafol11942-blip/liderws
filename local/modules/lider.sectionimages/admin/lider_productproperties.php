@@ -247,6 +247,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
                     try {
+                        $iblockIds = array_values(array_unique(array_map(
+                            static fn(array $product): int => (int)$product['IBLOCK_ID'],
+                            $categoryProducts
+                        )));
+                        $schema['properties'] = $schemaGenerator->normalizeProperties(
+                            (array)$schema['properties'],
+                            $iblockIds,
+                            (string)$schema['category_name']
+                        );
+                        $schemaStore->putByKey($categoryId, $schema);
                         $report = $applier->apply($schema, $categoryProducts, (int)$USER->GetID());
                         $schema['last_apply_report'] = $report;
                         $schemaStore->putByKey($categoryId, $schema);

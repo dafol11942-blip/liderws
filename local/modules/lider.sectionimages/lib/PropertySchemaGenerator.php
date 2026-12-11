@@ -33,6 +33,7 @@ class PropertySchemaGenerator
 Для указанной категории предложи от 4 до 12 наиболее полезных общих свойств карточки и фильтра.
 Свойства и каждый вариант values должны относиться к этой категории и к названию свойства. Не переноси характеристики моторных масел в автохимию, косметику и другие категории.
 Для автошампуня не используй SAE, API, ACEA, ILSAC, тип базового масла или варианты «Синтетическое/Полусинтетическое/Минеральное».
+Для антифриза используй только подходящие форму (концентрат или готовый), класс (G11–G13), основу (этилен-/пропиленгликоль), цвет, технологию и температуру кристаллизации. Не используй кузовные, тормозные, кровельные или упаковочные характеристики.
 Для pH используй число, для страны — название страны, для упаковки — тип тары, а не случайные значения из существующих свойств.
 Не добавляй бренд, артикул, наименование, категорию, цену, остаток, изображения и применяемость к автомобилям.
 Не выдумывай значения характеристик. Сначала проверь существующие свойства и при точном смысловом совпадении укажи existing_code.
@@ -158,7 +159,11 @@ PROMPT;
     private function sanitizeValues(string $code, array $values, string $categoryName): array
     {
         $result = [];
+        $allowedValues = $this->allowedPropertyValues($code);
         foreach ($values as $value) {
+            if ($allowedValues !== null && !$this->isListedValue($value, $allowedValues)) {
+                continue;
+            }
             if (!$this->isOilCategory($categoryName)) {
                 if (preg_match('/^\d{1,3}W-\d{1,2}$/i', $value)) {
                     continue;
@@ -180,6 +185,50 @@ PROMPT;
         }
 
         return $result;
+    }
+
+    private function allowedPropertyValues(string $code): ?array
+    {
+        $values = [
+            'COOLANT_FORM' => ['Концентрат', 'Готовый к применению', 'Готовая жидкость'],
+            'COOLANT_CLASS' => ['G11', 'G12', 'G12+', 'G12++', 'G13'],
+            'COOLANT_BASE' => ['Этиленгликоль', 'Пропиленгликоль', 'Глицерин', 'Смешанная основа'],
+            'COOLANT_TECHNOLOGY' => [
+                'IAT', 'OAT', 'HOAT', 'Si-OAT', 'PSi-OAT', 'P-OAT', 'LOBRI D',
+                'NAP free', 'Гибридная', 'Органическая', 'Неорганическая', 'Карбоксилатная', 'Лобридная',
+            ],
+            'COOLANT_COLOR' => $this->colorValues(),
+            'COLOR' => $this->colorValues(),
+            'OIL_TYPE' => ['Синтетическое', 'Полусинтетическое', 'Минеральное'],
+            'ENGINE_OIL_APPLICATION' => [
+                'Для бензиновых двигателей', 'Для дизельных двигателей', 'Универсальное',
+                'Для газовых двигателей', 'Для мотоциклов', 'Для грузовых автомобилей', 'Для малой техники',
+            ],
+            'WASHING_METHOD' => ['Ручная', 'Бесконтактная', 'Автоматическая', 'Комбинированная'],
+        ];
+
+        return $values[$code] ?? null;
+    }
+
+    private function colorValues(): array
+    {
+        return [
+            'Зелёный', 'Зеленый', 'Синий', 'Голубой', 'Красный', 'Розовый', 'Жёлтый', 'Желтый',
+            'Оранжевый', 'Фиолетовый', 'Чёрный', 'Черный', 'Серый', 'Белый', 'Коричневый',
+            'Золотой', 'Серебристый', 'Бесцветный', 'Прозрачный',
+        ];
+    }
+
+    private function isListedValue(string $value, array $allowedValues): bool
+    {
+        $value = mb_strtolower(trim($value));
+        foreach ($allowedValues as $allowed) {
+            if ($value === mb_strtolower($allowed)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isOilCategory(string $categoryName): bool
