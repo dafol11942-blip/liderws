@@ -7,8 +7,8 @@
 const OIL_FILTER_FIELDS = [
     'viscosity' => [
         'title' => 'Вязкость SAE',
-        'codes' => ['SAE_VISCOSITY', 'VISCOSITY', 'VISCOSITY_SAE', 'SAE'],
-        'names' => ['Вязкость', 'Вязкость SAE', 'Вязкость по SAE'],
+        'codes' => ['SAE_VISCOSITY', 'VISCOSITY', 'VISCOSITY_SAE', 'VISCOSITY_CLASS', 'SAE_VISCOSITY_CLASS', 'SAE_CLASS', 'SAE', 'VYAZKOST', 'VYAZKOST_SAE'],
+        'names' => ['Вязкость', 'Вязкость SAE', 'Вязкость по SAE', 'Вязкость, SAE', 'Класс вязкости', 'Класс вязкости SAE'],
     ],
     'type' => [
         'title' => 'Тип масла',
