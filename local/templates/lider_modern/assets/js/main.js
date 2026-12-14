@@ -412,6 +412,11 @@ function akbCarInit() {
     });
 
     mainPanel.addEventListener('change', function(e) {
+        var oilInput = e.target.closest('.js-oil-form input[type="checkbox"]');
+        if (oilInput) {
+            oilInput.closest('form').requestSubmit();
+            return;
+        }
         var select = e.target.closest('.catalog-toolbar__sort select');
         if (!select) return;
         var sortParams = new URLSearchParams(select.value.replace(/^\?/, ''));
@@ -422,7 +427,7 @@ function akbCarInit() {
     });
 
     // Подборы аккумуляторов и моторных масел над товарами: собственные
-    // параметры akb_*/oil_*, по кнопке «Подобрать»; фильтр сайдбара сохраняется.
+    // параметры akb_*/oil_*; масло отправляется при выборе, АКБ — по кнопке.
     function finderParams(prefix) {
         var params = currentParams();
         Array.from(params.keys()).forEach(function(key) {
