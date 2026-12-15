@@ -47,7 +47,7 @@ $favQty = $USER->IsAuthorized() ? getFavoritesCount($USER->GetID()) : 0;
     <?php $styleCssPath = $_SERVER['DOCUMENT_ROOT'] . SITE_TEMPLATE_PATH . '/assets/css/style.css'; ?>
     <link rel="stylesheet" href="<?= SITE_TEMPLATE_PATH ?>/assets/css/style.css?v=<?= @filemtime($styleCssPath) ?: '1' ?>">
 </head>
-<body>
+<body class="new-year-season">
     <?php $APPLICATION->ShowPanel(); ?>
     <?php require __DIR__ . '/include/svg-sprite.php'; ?>
     <?php require_once $_SERVER['DOCUMENT_ROOT'] . '/local/php_interface/include/shop_locations.php'; ?>
@@ -124,6 +124,13 @@ $favQty = $USER->IsAuthorized() ? getFavoritesCount($USER->GetID()) : 0;
         <div class="container header__inner">
             <a href="/" class="logo">
                 <img src="<?= SITE_TEMPLATE_PATH ?>/assets/images/logo.png" alt="Лидер — автотехцентр">
+                <span class="logo__santa-hat" aria-hidden="true">
+                    <svg viewBox="0 0 64 56" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M9 39C15 16 31 4 50 8c-8 8-9 19-2 31Z" fill="#E64C46" stroke="#fff" stroke-width="2"/>
+                        <circle cx="53" cy="10" r="7" fill="#fff"/>
+                        <path d="M8 35c13-4 31-3 44 3l-3 11c-13-6-28-7-41-3Z" fill="#fff"/>
+                    </svg>
+                </span>
             </a>
 
 <!-- Кнопка Каталог + выпадающее меню (флайаут: слева категории, справа плитки подразделов активной) -->
@@ -244,6 +251,12 @@ function pickCatalogNavIcon(string $name): string {
                     <span class="header__icon-label">Корзина</span>
                 </a>
             </div>
+        </div>
+        <div class="new-year-garland" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
         </div>
     </header>
 
