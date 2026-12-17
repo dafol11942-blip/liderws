@@ -783,6 +783,15 @@ function getSupplierFactory(): \Lider\Supplier\SupplierFactory
                 ],
             ],
         ]));
+
+        $stpartsConfig = [];
+        $stpartsConfigPath = __DIR__ . '/stparts_config.php';
+        if (is_file($stpartsConfigPath)) {
+            $stpartsConfig = require $stpartsConfigPath;
+        }
+        $factory->register(new \Lider\Supplier\StpartsConnector(
+            is_array($stpartsConfig) ? $stpartsConfig : []
+        ));
     }
     return $factory;
 }

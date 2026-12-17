@@ -103,7 +103,7 @@ const NO_CROSS_DISCOVERY_SUPPLIERS = ['autoeuro', 'ixora', 'tatparts', 'autopite
 // Роняют ответ в 0 при параллельном залпе из нескольких запросов (анти-бот/rate-limit
 // по IP на их стороне) — Phase 2 всегда бьёт залпом по всем парам сразу, поэтому эти
 // поставщики идут отдельным пулом с не более чем 1 одновременным соединением.
-const RATE_SENSITIVE_SUPPLIERS = ['moskvorechie', 'partkom', 'ixora', 'autoruss'];
+const RATE_SENSITIVE_SUPPLIERS = ['moskvorechie', 'partkom', 'ixora', 'autoruss', 'stparts'];
 
 $action  = $_GET['action'] ?? '';
 $article = trim($_GET['article'] ?? '');
