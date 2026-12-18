@@ -194,7 +194,7 @@ class StpartsConnector implements SupplierInterface
 
         $hours = $this->deliveryHours($row);
         $deliveryDays = $hours === null ? null : (int)ceil($hours / 24);
-        $warehouse = trim((string)($row['supplierDescription'] ?? ''));
+        $warehouse = trim(html_entity_decode(strip_tags((string)($row['supplierDescription'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         if ($warehouse === '') $warehouse = trim((string)($row['distributorCode'] ?? ''));
         if ($warehouse === '') $warehouse = $this->getName();
 
