@@ -4,6 +4,6 @@ return [
     'ENABLED' => false,
     'ORDER_ENABLED' => false,
     'API_KEY' => '',
-    'BASE_URL' => 'https://agdl.ru',
+    'BASE_URL' => 'https://www.agdl.ru',
     'TIMEOUT' => 10,
 ];

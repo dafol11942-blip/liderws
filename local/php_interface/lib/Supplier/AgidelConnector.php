@@ -15,7 +15,7 @@ class AgidelConnector implements SupplierInterface
     {
         $this->enabled = (bool)($config['ENABLED'] ?? false);
         $this->apiKey = trim((string)($config['API_KEY'] ?? ''));
-        $this->baseUrl = rtrim((string)($config['BASE_URL'] ?? 'https://agdl.ru'), '/');
+        $this->baseUrl = rtrim((string)($config['BASE_URL'] ?? 'https://www.agdl.ru'), '/');
         $this->timeout = max(3, (int)($config['TIMEOUT'] ?? 10));
     }
 
