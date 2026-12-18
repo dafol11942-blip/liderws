@@ -5,6 +5,6 @@ return [
     'ORDER_ENABLED' => false,
     'LOGIN' => '',
     'PASSWORD' => '',
-    'BASE_URL' => 'https://stparts.public.api.abcp.ru',
+    'BASE_URL' => 'https://stpartsru.public.api.abcp.ru',
     'TIMEOUT' => 8,
 ];

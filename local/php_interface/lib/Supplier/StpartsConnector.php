@@ -21,7 +21,7 @@ class StpartsConnector implements SupplierInterface
             $passwordMd5 = md5((string)$config['PASSWORD']);
         }
         $this->passwordMd5 = preg_match('/^[a-f0-9]{32}$/', $passwordMd5) ? $passwordMd5 : '';
-        $this->baseUrl = rtrim((string)($config['BASE_URL'] ?? 'https://stparts.public.api.abcp.ru'), '/');
+        $this->baseUrl = rtrim((string)($config['BASE_URL'] ?? 'https://stpartsru.public.api.abcp.ru'), '/');
         $this->timeout = max(3, (int)($config['TIMEOUT'] ?? 8));
     }
 
@@ -313,7 +313,14 @@ class StpartsConnector implements SupplierInterface
         if (array_is_list($data)) return $data;
         if (isset($data['items']) && is_array($data['items'])) return $data['items'];
         if (isset($data['data']) && is_array($data['data'])) return $data['data'];
-        return [];
+        if (isset($data['brand']) && ($data['number'] ?? $data['articleCode'] ?? '') !== '') return [$data];
+
+        $rows = [];
+        foreach ($data as $row) {
+            if (!is_array($row)) return [];
+            $rows[] = $row;
+        }
+        return $rows;
     }
 
     private function execCurl(array $request, string $operation): ?string
