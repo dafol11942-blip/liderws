@@ -792,6 +792,15 @@ function getSupplierFactory(): \Lider\Supplier\SupplierFactory
         $factory->register(new \Lider\Supplier\StpartsConnector(
             is_array($stpartsConfig) ? $stpartsConfig : []
         ));
+
+        $agidelConfig = [];
+        $agidelConfigPath = __DIR__ . '/agidel_config.php';
+        if (is_file($agidelConfigPath)) {
+            $agidelConfig = require $agidelConfigPath;
+        }
+        $factory->register(new \Lider\Supplier\AgidelConnector(
+            is_array($agidelConfig) ? $agidelConfig : []
+        ));
     }
     return $factory;
 }

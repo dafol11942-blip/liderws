@@ -65,7 +65,7 @@
 - `local/php_interface/lib/Search/BrandNormalizer.php` — единая нормализация брендов и артикулов; не добавляйте параллельные несогласованные нормализаторы.
 - `local/php_interface/lib/Search/InstantSearcher.php` и `SearchCacheManager.php` — MySQL- и файловый кэши. `Search/Common/MultiCurlExecutor.php` выполняет параллельные HTTP-запросы.
 - `Search/Stage2/OfferAggregator.php` и `ResultBuilder.php` группируют предложения и готовят результат. Другие классы `Stage2` и старые механизмы polling/Phase 2 нельзя считать актуальным основным потоком только потому, что файлы сохранились.
-- `local/php_interface/lib/Supplier/` — коннекторы, реализующие `SupplierInterface`; регистрация выполняется в `getSupplierFactory()`. В коде есть Moskvorechie, Rossko, Berg, Autoeuro, PartKom, Ixora, Tatparts, Autoruss, Autopiter, Armtek, ShateM и Stparts; фактическая доступность определяется `isAvailable()` и настройками сервера.
+- `local/php_interface/lib/Supplier/` — коннекторы, реализующие `SupplierInterface`; регистрация выполняется в `getSupplierFactory()`. В коде есть Moskvorechie, Rossko, Berg, Autoeuro, PartKom, Ixora, Tatparts, Autoruss, Autopiter, Armtek, ShateM, Stparts и Agidel; фактическая доступность определяется `isAvailable()` и настройками сервера.
 - `local/php_interface/cron/build_cross_index.php` наполняет `b_cross_index` по остаткам поставщиков и CSV 1С через UMAPI. Это длительный сетевой процесс с записью в БД, а не безопасный read-only тест.
 
 ### Корзина, заказы и фоновые процессы
