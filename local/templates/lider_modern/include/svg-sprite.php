@@ -287,16 +287,8 @@
         <path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/>
         <path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>
     </symbol>
-    <symbol id="icon-snowflake" viewBox="0 0 32 32">
-        <g>
-            <path d="M16 16V2M16 8l-4-4M16 8l4-4M16 13l-3-3M16 13l3-3"/>
-        </g>
-        <g transform="rotate(60 16 16)">
-            <path d="M16 16V2M16 8l-4-4M16 8l4-4M16 13l-3-3M16 13l3-3"/>
-        </g>
-        <g transform="rotate(120 16 16)">
-            <path d="M16 16V2M16 8l-4-4M16 8l4-4M16 13l-3-3M16 13l3-3"/>
-        </g>
-        <circle cx="16" cy="16" r="1.5"/>
+    <symbol id="icon-snowflake" viewBox="0 0 24 24">
+        <path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7"/>
+        <path d="m8 4 4 3 4-3M8 20l4-3 4 3M3 11l4-1-1-4M17 18l-1-4 4-1M3 13l4 1-1 4M17 6l-1 4 4 1"/>
     </symbol>
 </svg>
