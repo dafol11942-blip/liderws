@@ -8,19 +8,20 @@ $APPLICATION->SetTitle("ЛИДЕР — автозапчасти для ином�
 <div class="hero hero--new-year">
     <div class="hero__content hero__content--brand">
         <div class="new-year-hero__snow" aria-hidden="true">
-            <span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
+            <span><svg class="icon"><use href="#icon-snowflake"></use></svg></span>
         </div>
-        <svg class="new-year-hero__tree" viewBox="0 0 220 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="m110 12 9 18 20 3-15 14 4 20-18-10-18 10 4-20-15-14 20-3Z" fill="#FFD579"/>
-            <path d="m110 53-60 78h32l-49 62h45l-55 60h174l-55-60h45l-49-62h32Z" fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.48)" stroke-width="3" stroke-linejoin="round"/>
-            <path d="M110 253v14" stroke="#FFD579" stroke-width="8" stroke-linecap="round"/>
-            <path d="M65 135c30 18 61 18 91 0M49 196c39 22 80 22 122 0" fill="none" stroke="#FFD579" stroke-width="3" stroke-linecap="round"/>
-            <g fill="#FF8F89"><circle cx="83" cy="121" r="5"/><circle cx="139" cy="164" r="5"/><circle cx="79" cy="218" r="5"/></g>
-            <g fill="#FFF"><circle cx="132" cy="111" r="4"/><circle cx="75" cy="172" r="4"/><circle cx="153" cy="218" r="4"/></g>
-        </svg>
+        <img class="new-year-hero__branches" src="<?= SITE_TEMPLATE_PATH ?>/assets/images/new-year-pine.svg" alt="" aria-hidden="true">
         <div class="new-year-hero__badge">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M8 4l4 3 4-3M8 20l4-3 4 3M3 11l4-1-1-4M17 18l-1-4 4-1M3 13l4 1-1 4M17 6l-1 4 4 1"/></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-snowflake"></use></svg>
             С Новым 2027 годом!
         </div>
         <h1 class="hero__title">Автозапчасти<br><span>для иномарок и ВАЗ</span><br>в Елабуге</h1>

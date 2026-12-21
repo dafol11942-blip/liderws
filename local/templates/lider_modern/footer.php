@@ -10,8 +10,16 @@
 <?php endif; ?>
 
     <footer class="footer">
+        <div class="footer__new-year-decor" aria-hidden="true">
+            <img class="footer__new-year-branches" src="<?= SITE_TEMPLATE_PATH ?>/assets/images/new-year-pine.svg" alt="" loading="lazy">
+            <svg class="icon footer__snowflake footer__snowflake--one"><use href="#icon-snowflake"></use></svg>
+            <svg class="icon footer__snowflake footer__snowflake--two"><use href="#icon-snowflake"></use></svg>
+            <svg class="icon footer__snowflake footer__snowflake--three"><use href="#icon-snowflake"></use></svg>
+            <svg class="icon footer__snowflake footer__snowflake--four"><use href="#icon-snowflake"></use></svg>
+        </div>
         <div class="container footer__brand">
             <img src="<?= SITE_TEMPLATE_PATH ?>/assets/images/logo.png" alt="Лидер — автотехцентр">
+            <span class="footer__new-year-note"><svg class="icon" aria-hidden="true"><use href="#icon-snowflake"></use></svg> Тёплых праздников!</span>
         </div>
         <div class="container footer__grid">
             <div class="footer__col">
