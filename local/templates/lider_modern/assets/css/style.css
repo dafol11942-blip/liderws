@@ -513,22 +513,30 @@ ul, ol { list-style: none; }
     border-top: 2px solid #315F58; pointer-events: none;
 }
 .new-year-garland span {
-    position: relative; display: block; width: 7px; height: 9px; margin-top: -1px;
-    border: 1px solid rgba(255,255,255,0.65); border-radius: 50% 50% 45% 45%;
-    background: #FFD36A; box-shadow: 0 0 6px rgba(255,211,106,0.75);
-    animation: new-year-light 4.5s ease-in-out infinite alternate;
+    --light-rgb: 255,211,106;
+    position: relative; display: block; width: 8px; height: 10px; margin-top: -1px;
+    border: 1px solid rgba(255,255,255,0.8); border-radius: 50% 50% 45% 45%;
+    background: rgb(var(--light-rgb));
+    box-shadow: 0 0 4px 1px rgba(var(--light-rgb),0.7), 0 0 11px 2px rgba(var(--light-rgb),0.3);
+    animation: new-year-light 2.6s ease-in-out infinite;
 }
 .new-year-garland span::before {
-    content: ''; position: absolute; top: -3px; left: 1px; width: 3px; height: 3px;
+    content: ''; position: absolute; top: -3px; left: 1px; width: 4px; height: 3px;
     border-radius: 1px; background: #315F58;
 }
-.new-year-garland span:nth-child(4n+1) { background: #FF746D; box-shadow: 0 0 6px rgba(255,116,109,0.75); }
-.new-year-garland span:nth-child(4n+2) { transform: translateY(2px); animation-delay: -1.4s; }
-.new-year-garland span:nth-child(4n+3) { background: #8DE6B0; box-shadow: 0 0 6px rgba(141,230,176,0.7); animation-delay: -0.7s; }
-.new-year-garland span:nth-child(4n+4) { background: #A9C9FF; box-shadow: 0 0 6px rgba(169,201,255,0.8); transform: translateY(2px); animation-delay: -2.1s; }
+.new-year-garland span:nth-child(4n+1) { --light-rgb: 255,100,92; }
+.new-year-garland span:nth-child(4n+2) { transform: translateY(2px); animation-delay: -1.3s; }
+.new-year-garland span:nth-child(4n+3) { --light-rgb: 105,235,158; animation-delay: -0.65s; }
+.new-year-garland span:nth-child(4n+4) { --light-rgb: 137,187,255; transform: translateY(2px); animation-delay: -1.95s; }
 @keyframes new-year-light {
-    from { filter: brightness(0.92); opacity: 0.88; }
-    to { filter: brightness(1.08); opacity: 1; }
+    0%, 100% {
+        opacity: 0.72;
+        box-shadow: 0 0 3px 1px rgba(var(--light-rgb),0.4), 0 0 6px 1px rgba(var(--light-rgb),0.12);
+    }
+    50% {
+        opacity: 1;
+        box-shadow: 0 0 5px 2px rgba(var(--light-rgb),0.95), 0 0 16px 5px rgba(var(--light-rgb),0.48);
+    }
 }
 
 .hero--new-year {
