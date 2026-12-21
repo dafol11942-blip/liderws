@@ -24,6 +24,7 @@ if (!in_array($action, ['update', 'delete', 'clear', 'select', 'selectAll']) || 
 // (см. security review). Как и в action=select/clear ниже —
 // сначала грузим корзину ТЕКУЩЕГО fuser'а и действуем только на найденном в
 // ней элементе.
+$updatedQty = null;
 if (($action === 'update' && $qty > 0 && $qty <= 999) || $action === 'delete') {
     $ownBasket = \Bitrix\Sale\Basket::loadItemsForFUser(CSaleBasket::GetBasketUserID(), SITE_ID);
     $ownItem = $ownBasket->getItemById($id);
@@ -39,11 +40,20 @@ if (($action === 'update' && $qty > 0 && $qty <= 999) || $action === 'delete') {
                 $qty = min($qty, (int)$arCatalogProduct['QUANTITY']);
                 if ($qty <= 0) $qty = 1;
             }
+            $multiplicity = 1;
+            foreach ($ownItem->getPropertyCollection() as $property) {
+                if ($property->getField('CODE') === 'SUPPLIER_MULTIPLICITY') {
+                    $multiplicity = max(1, (int)$property->getField('VALUE'));
+                    break;
+                }
+            }
+            $qty = normalizeSupplierQuantity($qty, $multiplicity);
             $ownItem->setField('QUANTITY', $qty);
         } else {
             $ownItem->delete();
         }
         $ownBasket->save();
+        $updatedQty = $action === 'update' ? $ownItem->getQuantity() : null;
     }
 }
 
@@ -168,6 +178,7 @@ $_SESSION['CART_QTY'] = $totalQtyAll; // держим счётчик в шапк
 
 echo json_encode([
     'status' => 'ok',
+    'quantity' => $updatedQty,
     'itemSum' => formatRub($itemSum),
     'itemClientSum' => $itemClientSum !== null ? formatRub($itemClientSum) : null,
     'totalSum' => formatRub($totalSum),

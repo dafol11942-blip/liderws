@@ -359,6 +359,15 @@ function resolveBrandFromProperties(array $properties): string
     return '';
 }
 
+if (!function_exists('normalizeSupplierQuantity')) {
+    function normalizeSupplierQuantity(int $quantity, int $multiplicity = 1): int
+    {
+        $multiplicity = max(1, $multiplicity);
+        $quantity = max($multiplicity, $quantity);
+        return max($multiplicity, (int)(floor($quantity / $multiplicity) * $multiplicity));
+    }
+}
+
 // order_meta позиции корзины (см. SupplierOrderable::placeOrder()) хранится
 // ЗДЕСЬ, а не в стандартном свойстве корзины SUPPLIER_ORDER_META — то свойство
 // физически VARCHAR(255) (ядро Bitrix, b_sale_basket_props.VALUE, менять

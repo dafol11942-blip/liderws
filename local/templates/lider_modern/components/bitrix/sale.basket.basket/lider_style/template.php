@@ -32,7 +32,7 @@ while ($b = $bRes->Fetch()) {
     $b['URL'] = $b['DETAIL_PAGE_URL'] ?? '#';
 
     // Свойства позиции, положенные order_from_supplier.php / basket_recheck.php —
-    // артикул/бренд/поставщик/склад/срок доставки/остаток/время подтверждения (TTL).
+    // артикул/бренд/поставщик/склад/срок доставки/остаток/кратность/время подтверждения (TTL).
     $props = [];
     $propsRes = CSaleBasket::GetPropsList([], ['BASKET_ID' => $b['ID']]);
     while ($pr = $propsRes->Fetch()) {
@@ -42,6 +42,7 @@ while ($b = $bRes->Fetch()) {
 
     $supplierCode = $props['SUPPLIER_NAME'] ?? '';
     $b['SUPPLIER_CODE'] = $supplierCode;
+    $b['MULTIPLICITY'] = max(1, (int)($props['SUPPLIER_MULTIPLICITY'] ?? 1));
     $b['ARTICLE'] = $props['SUPPLIER_ARTICLE'] ?? '';
     $b['BRAND']   = $props['SUPPLIER_BRAND'] ?? '';
     if ($supplierCode !== '') $hasSupplierItem = true;
@@ -224,11 +225,11 @@ if (!empty($items) && !$hasSupplierItem) {
                     <div class="cart-item__recheck-result" id="recheck-<?= $item['ID'] ?>"></div>
                 </div>
                 <div class="cart-item__qty">
-                    <button type="button" class="cart-qty-btn" onclick="basketChange(<?= $item['ID'] ?>, -1)">−</button>
+                    <button type="button" class="cart-qty-btn" onclick="basketChange(<?= $item['ID'] ?>, -<?= $item['MULTIPLICITY'] ?>)">−</button>
                     <input type="number" class="cart-qty-input" id="qty-<?= $item['ID'] ?>"
-                           value="<?= $item['QTY'] ?>" min="1" max="999"
+                           value="<?= $item['QTY'] ?>" min="<?= $item['MULTIPLICITY'] ?>" max="999" step="<?= $item['MULTIPLICITY'] ?>"
                            onchange="basketSet(<?= $item['ID'] ?>, this.value)">
-                    <button type="button" class="cart-qty-btn" onclick="basketChange(<?= $item['ID'] ?>, 1)">+</button>
+                    <button type="button" class="cart-qty-btn" onclick="basketChange(<?= $item['ID'] ?>, <?= $item['MULTIPLICITY'] ?>)">+</button>
                 </div>
                 <div class="cart-item__price">
                     <div class="cart-item__sum" id="sum-<?= $item['ID'] ?>"><?= $item['SUM_FMT'] ?></div>
@@ -442,19 +443,22 @@ function rubFmt(v) {
 }
 function basketChange(id, delta) {
     var input = document.getElementById('qty-' + id);
-    var val = parseInt(input.value) || 1;
+    var min = parseInt(input.getAttribute('min'), 10) || 1;
+    var val = parseInt(input.value, 10) || min;
     val += delta;
-    if (val < 1) val = 1;
+    if (val < min) val = min;
     if (val > 999) val = 999;
     input.value = val;
     basketUpdate(id, val);
 }
 
 function basketSet(id, val) {
-    val = parseInt(val) || 1;
-    if (val < 1) val = 1;
+    var input = document.getElementById('qty-' + id);
+    var min = parseInt(input.getAttribute('min'), 10) || 1;
+    val = parseInt(val, 10) || min;
+    if (val < min) val = min;
     if (val > 999) val = 999;
-    document.getElementById('qty-' + id).value = val;
+    input.value = val;
     basketUpdate(id, val);
 }
 
@@ -467,6 +471,7 @@ function basketUpdate(id, qty) {
         .then(function(d) {
             if (input) input.disabled = false;
             if (d.status === 'ok') {
+                if (input && d.quantity !== null && d.quantity !== undefined) input.value = d.quantity;
                 var sumEl = document.getElementById('sum-' + id);
                 if (sumEl && d.itemSum) sumEl.textContent = d.itemSum;
                 var sumClientEl = document.getElementById('sum-client-' + id);

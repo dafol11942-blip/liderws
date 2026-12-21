@@ -29,18 +29,10 @@ if (empty($article)) {
 // Также используется, чтобы не дать заказать больше, чем реально было в наличии
 // на момент поиска.
 $resolvedOffer = ($taskId && $offerToken) ? OfferTokenStore::resolve($taskId, $offerToken) : null;
+$multiplicity = max(1, (int)($resolvedOffer['multiplicity'] ?? 1));
 if ($resolvedOffer) {
     $supplier = $resolvedOffer['supplier'] ?: $supplier;
     $quantity = min($quantity, max(1, (int)$resolvedOffer['quantity']));
-
-    // Минимальная партия (см. addToCartControl() на фронте) — не доверяем
-    // одному только клиенту, округляем вниз до ближайшей допустимой партии
-    // и здесь, иначе поставщику может уйти количество, которое он не продаёт.
-    $multiplicity = max(1, (int)($resolvedOffer['multiplicity'] ?? 1));
-    if ($multiplicity > 1) {
-        $quantity = (int)(floor($quantity / $multiplicity) * $multiplicity);
-        if ($quantity < $multiplicity) $quantity = $multiplicity;
-    }
 } else {
     @file_put_contents(
         $_SERVER['DOCUMENT_ROOT'] . '/upload/logs/supplier_orders_error.log',
@@ -99,6 +91,7 @@ try {
             $qtyAvail      = $qtyAvail ?: ($item->quantity ?? $quantity);
             if (empty($orderMeta)) $orderMeta = $item->orderMeta ?? [];
             if ($returnable === null) $returnable = (bool)($item->returnable ?? true);
+            if (!$resolvedOffer) $multiplicity = max(1, (int)($item->multiplicity ?? 1));
         } elseif ($itemName === '' || $basePrice <= 0) {
             // Без имени/цены товар в корзину не добавить — это по-прежнему фатально.
             die(json_encode(['success' => false, 'message' => 'Товар не найден']));
@@ -109,6 +102,7 @@ try {
     }
     $deliveryDays = $deliveryDays ?? -1;
     $returnable = $returnable ?? true;
+    $quantity = normalizeSupplierQuantity($quantity, $multiplicity);
 
     require_once($_SERVER['DOCUMENT_ROOT'] . '/local/php_interface/init_pricing.php');
     $price = getDisplayPrice($basePrice);
@@ -185,7 +179,10 @@ try {
     };
 
     if ($existItem) {
-        $existItem->setField('QUANTITY', $existItem->getQuantity() + $quantity);
+        $existItem->setField('QUANTITY', normalizeSupplierQuantity(
+            (int)$existItem->getQuantity() + $quantity,
+            $multiplicity
+        ));
         // Мы только что получили свежие данные от поставщика — обновляем TTL и срок
         // доставки/остаток позиции, чтобы повторное добавление считалось подтверждением
         // актуальности (см. TTL корзины 2ч в /cart/).
@@ -196,6 +193,7 @@ try {
         $upsertProp($props, 'SUPPLIER_QTY_AVAIL',      'Остаток у поставщика', $qtyAvail);
         $upsertProp($props, 'SUPPLIER_ADDED_AT',       'Подтверждено',       (string)time());
         $upsertProp($props, 'SUPPLIER_RETURNABLE',     'Возврат',            $returnable ? 'Y' : 'N');
+        $upsertProp($props, 'SUPPLIER_MULTIPLICITY',   'Кратность',          $multiplicity);
     } else {
         $basketItem = $basket->createItem('catalog', $productId);
         $basketItem->setFields([
@@ -218,6 +216,7 @@ try {
             ['SUPPLIER_QTY_AVAIL',     'Остаток у поставщика', $qtyAvail],
             ['SUPPLIER_ADDED_AT',      'Подтверждено',       (string)time()],
             ['SUPPLIER_RETURNABLE',    'Возврат',            $returnable ? 'Y' : 'N'],
+            ['SUPPLIER_MULTIPLICITY',  'Кратность',          $multiplicity],
         ];
         foreach ($list as [$code, $name, $value]) {
             $p = $props->createItem();

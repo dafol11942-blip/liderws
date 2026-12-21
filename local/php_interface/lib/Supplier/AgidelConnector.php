@@ -191,7 +191,7 @@ class AgidelConnector implements SupplierInterface
         $item->name = trim(strip_tags((string)($row['T'] ?? '')));
         $item->price = $price;
         $item->quantity = $quantity;
-        $item->multiplicity = 1;
+        $item->multiplicity = $this->resolveMultiplicity($row);
         $item->unit = $this->unit($row);
         $item->deliveryDays = $deliveryDays;
         $item->deliveryPeriod = $deliveryDays === null ? null : $deliveryDays * 24;
@@ -246,6 +246,21 @@ class AgidelConnector implements SupplierInterface
         if ($days === 0) return 'Сегодня';
         if ($days === 1) return 'Завтра';
         return date('d.m', $timestamp);
+    }
+
+    private function resolveMultiplicity(array $row): int
+    {
+        if (!empty($row['L']) && (int)$row['L'] > 0) return (int)$row['L'];
+
+        $text = mb_strtolower(trim(strip_tags((string)($row['T'] ?? ''))));
+        $patterns = [
+            '/(?:в\s+уп\.?|уп\.)\s*(\d+)\s*шт/u',
+            '/(?:упаковка|миним\.?\s*кол-во заказа|мин\.)\s*(\d+)\s*шт/u',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $text, $matches)) return max(1, (int)$matches[1]);
+        }
+        return 1;
     }
 
     private function unit(array $row): string

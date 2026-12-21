@@ -104,11 +104,13 @@ try {
     $newDeliveryLabel = $freshItem->deliveryLabel;
     $newDeliveryTime  = $freshItem->deliveryTimeLabel;
     $newQtyAvail      = $freshItem->quantity;
+    $multiplicity     = max(1, (int)($freshItem->multiplicity ?? ($getProp('SUPPLIER_MULTIPLICITY') ?? 1)));
+    $normalizedQty    = normalizeSupplierQuantity($requestedQty, $multiplicity);
 
     $priceChanged    = abs($newPrice - $oldPrice) > 0.01;
     $deliveryChanged = $newDeliveryDays !== $oldDeliveryDays;
     $qtyInsufficient = $newQtyAvail < $requestedQty;
-    $changed         = $priceChanged || $deliveryChanged || $qtyInsufficient;
+    $changed         = $priceChanged || $deliveryChanged || $qtyInsufficient || $normalizedQty !== $requestedQty;
 
     // Создаёт свойство, если его ещё нет, иначе обновляет значение существующего —
     // тот же приём, что и в order_from_supplier.php при повторном добавлении позиции.
@@ -152,7 +154,8 @@ try {
     }
 
     // mode === 'apply' — принимаем новые условия
-    $finalQty = $qtyInsufficient ? max(1, $newQtyAvail) : $requestedQty;
+    $finalQty = $qtyInsufficient ? min($normalizedQty, $newQtyAvail) : $normalizedQty;
+    $finalQty = normalizeSupplierQuantity(max(1, $finalQty), $multiplicity);
     $basketItem->setFields(['PRICE' => $newPrice, 'QUANTITY' => $finalQty]);
 
     // Склад мог смениться относительно исходного (см. подбор $freshItem выше,
@@ -167,6 +170,7 @@ try {
     $upsertProp($props, 'SUPPLIER_QTY_AVAIL',      'Остаток у поставщика', $newQtyAvail);
     $upsertProp($props, 'SUPPLIER_ADDED_AT',       'Подтверждено',        (string)time());
     $upsertProp($props, 'SUPPLIER_RETURNABLE', 'Возврат', ($freshItem->returnable ?? true) ? 'Y' : 'N');
+    $upsertProp($props, 'SUPPLIER_MULTIPLICITY', 'Кратность', $multiplicity);
 
     $basket->save();
 
