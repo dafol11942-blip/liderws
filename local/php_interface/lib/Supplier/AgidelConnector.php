@@ -182,7 +182,7 @@ class AgidelConnector implements SupplierInterface
         if ($offerId === '') return null;
 
         $warehouse = (int)$offerId > 0 ? 'Склад Агидель' : 'Склад партнёра Агидель';
-        [$deliveryDays, $deliveryLabel] = $this->resolveDelivery($row, $quantity);
+        [$deliveryDays, $deliveryLabel] = $this->resolveDelivery($row);
 
         $item = new SearchResultItem();
         $item->source = $this->getCode();
@@ -215,26 +215,37 @@ class AgidelConnector implements SupplierInterface
         return $item;
     }
 
-    private function resolveDelivery(array $row, int $quantity): array
+    private function resolveDelivery(array $row, ?int $now = null): array
     {
+        $now ??= time();
+        $today = strtotime('today', $now);
+        $actualTs = $this->nextIssueTimestamp($now);
+
         $rawDate = trim((string)($row['di'] ?? ''));
         if ($rawDate !== '') {
-            $timestamp = strtotime($rawDate . ' 00:00:00');
-            $today = strtotime('today');
-            if ($timestamp !== false && $timestamp >= $today) {
-                $days = (int)ceil(($timestamp - $today) / 86400);
-                return [$days, $this->dayLabel($days)];
+            $arrivalTs = strtotime($rawDate . ' 00:00:00');
+            if ($arrivalTs !== false && $arrivalTs >= $today) {
+                $apiActualTs = strtotime('+1 day', $arrivalTs);
+                if ($apiActualTs > $actualTs) $actualTs = $apiActualTs;
             }
         }
-        if ((int)($row['Id'] ?? 0) > 0 && $quantity > 0) return [0, 'Сегодня'];
-        return [null, null];
+
+        $days = (int)ceil(($actualTs - $today) / 86400);
+        return [$days, $this->dayLabel($days, $actualTs)];
     }
 
-    private function dayLabel(int $days): string
+    private function nextIssueTimestamp(int $now): int
+    {
+        // Рейсы: пн→ср, вт→пт, ср→пт, чт→вс, пт→вс, сб→ср, вс→ср.
+        $offsets = [1 => 2, 2 => 3, 3 => 2, 4 => 3, 5 => 2, 6 => 4, 7 => 3];
+        return strtotime(date('Y-m-d', $now) . ' +' . $offsets[(int)date('N', $now)] . ' days');
+    }
+
+    private function dayLabel(int $days, int $timestamp): string
     {
         if ($days === 0) return 'Сегодня';
         if ($days === 1) return 'Завтра';
-        return date('d.m', strtotime('+' . $days . ' days'));
+        return date('d.m', $timestamp);
     }
 
     private function unit(array $row): string
