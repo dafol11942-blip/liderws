@@ -662,6 +662,47 @@ ul, ol { list-style: none; }
     .new-year-hero__snow span:nth-child(even) { transform: translateY(210px); }
 }
 
+/* Временный график работы на главной */
+.holiday-hours {
+    margin-bottom: 20px; padding: 24px 16px 16px;
+    border: 1px solid #E5D8CA; border-radius: var(--radius-lg);
+    background: linear-gradient(135deg, #FFFDF9, #FFF8F0); box-shadow: var(--shadow);
+}
+.holiday-hours__header { margin-bottom: 16px; text-align: center; }
+.holiday-hours__title {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    font-size: 24px; font-weight: 800; letter-spacing: -0.01em;
+}
+.holiday-hours__title .icon { color: var(--red); }
+.holiday-hours__hint { margin-top: 4px; color: var(--gray); font-size: 13px; }
+.holiday-hours__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.holiday-hours__item {
+    position: relative; display: block; overflow: hidden;
+    border: 1px solid #E5D8CA; border-radius: 16px; background: var(--white);
+    box-shadow: var(--shadow-sm); transition: transform var(--transition), box-shadow var(--transition);
+}
+.holiday-hours__item:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+.holiday-hours__item:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.holiday-hours__item img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+.holiday-hours__item > span {
+    position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 11px; border-radius: var(--radius-pill);
+    background: rgba(23,61,100,0.9); color: #fff; font-size: 12px; font-weight: 700;
+    pointer-events: none;
+}
+.holiday-hours__item > span .icon { width: 14px; height: 14px; }
+@media (min-width: 641px) and (max-width: 1100px) {
+    .holiday-hours__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .holiday-hours__item:last-child { grid-column: 1 / -1; width: calc(50% - 8px); justify-self: center; }
+}
+@media (max-width: 640px) {
+    .holiday-hours { padding: 16px 0 0; border: 0; background: transparent; box-shadow: none; }
+    .holiday-hours__header { padding: 0 4px; }
+    .holiday-hours__title { font-size: 20px; }
+    .holiday-hours__grid { grid-template-columns: 1fr; gap: 12px; }
+    .holiday-hours__item { border-radius: 14px; }
+}
+
 /* =============================================
    ПОДБОР ПО АВТО
    ============================================= */

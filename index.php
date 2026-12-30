@@ -37,6 +37,39 @@ $APPLICATION->SetTitle("ЛИДЕР — автозапчасти для ином�
     </div>
 </div>
 
+<?php
+// Праздничный график виден по 10 января 2027 года включительно.
+$holidayHoursTimezone = new DateTimeZone('Europe/Moscow');
+$showHolidayHours = new DateTimeImmutable('now', $holidayHoursTimezone)
+    < new DateTimeImmutable('2027-01-11 00:00:00', $holidayHoursTimezone);
+if ($showHolidayHours):
+    $holidayHoursImages = SITE_TEMPLATE_PATH . '/assets/images/holiday-hours-2027';
+?>
+<section class="holiday-hours" aria-labelledby="holiday-hours-title">
+    <div class="holiday-hours__header">
+        <h2 class="holiday-hours__title" id="holiday-hours-title">
+            <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>
+            График работы в новогодние праздники
+        </h2>
+        <p class="holiday-hours__hint">Нажмите на изображение, чтобы открыть его в полном размере.</p>
+    </div>
+    <div class="holiday-hours__grid">
+        <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/kolesa-darom-neftyanikov-4.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы магазина Колёса Даром на Нефтяников, 4 в полном размере">
+            <img src="<?= $holidayHoursImages ?>/kolesa-darom-neftyanikov-4-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Колёса Даром, пр. Нефтяников, 4: 31 декабря с 8:00 до 15:00, 1–3 января выходные, с 4 января обычный режим">
+            <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
+        </a>
+        <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/autoservice-neftyanikov-4v.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы автосервиса на Нефтяников, 4В в полном размере">
+            <img src="<?= $holidayHoursImages ?>/autoservice-neftyanikov-4v-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Автосервис ЛИДЕР, пр. Нефтяников, 4В: 31 декабря с 8:00 до 15:00, 1–3 января выходные, с 4 января обычный режим">
+            <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
+        </a>
+        <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/shop-urmanche-17a.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы магазина на Баки Урманче, 17а в полном размере">
+            <img src="<?= $holidayHoursImages ?>/shop-urmanche-17a-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Магазин ЛИДЕР, ул. Баки Урманче, 17а: 31 декабря с 8:00 до 15:00, 1 и 2 января выходные, с 3 января обычный режим">
+            <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
+        </a>
+    </div>
+</section>
+<?php endif; ?>
+
 <!-- ПОДБОР: запчасти для ТО / аккумулятор (тот же блок, что в разделе АКБ) -->
 <?php $homeAkb = akbHomeTarget();
 $homeAkbState = $homeAkb ? akbFilterState($homeAkb['IBLOCK_ID'], $homeAkb['SECTION_ID'], []) : null; ?>
