@@ -239,6 +239,7 @@ ul, ol { list-style: none; }
     color: #fff; font-weight: 700; font-size: 13px; font-family: inherit;
 }
 .top-bar__store-toggle:hover { color: var(--green); }
+.top-bar__store-toggle-status { display: none; color: rgba(255,255,255,0.75); font-weight: 400; }
 .top-bar__store-caret { width: 10px; height: 10px; opacity: 0.7; }
 .top-bar__store-panel {
     display: none; position: absolute; top: 100%; left: -14px; margin-top: 10px;
@@ -1520,6 +1521,7 @@ body.catalog-filter-locked { overflow: hidden; }
     .top-bar .container::-webkit-scrollbar { display: none; }
     .top-bar__left, .top-bar__stores { flex-wrap: nowrap; gap: 14px; white-space: nowrap; }
     .top-bar__links, .top-bar__store-caret { display: none; }
+    .top-bar__store-toggle-status { display: inline; }
     /* Название магазина — ссылка на его страницу; всплывающая панель внутри
        прокручиваемой строки всё равно обрезалась бы */
     .top-bar__store-panel { display: none !important; }

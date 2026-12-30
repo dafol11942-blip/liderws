@@ -53,12 +53,19 @@ $favQty = $USER->IsAuthorized() ? getFavoritesCount($USER->GetID()) : 0;
     <?php require_once $_SERVER['DOCUMENT_ROOT'] . '/local/php_interface/include/shop_locations.php'; ?>
     <?php
         $shopLocationsForHours = getShopLocations();
-        $uniqueHours = array_unique(array_filter(array_column($shopLocationsForHours, 'hours')));
+        $shopStatusNow = new DateTimeImmutable('now', new DateTimeZone('Europe/Moscow'));
+        $shopCurrentHours = [];
+        $shopStatuses = [];
+        foreach ($shopLocationsForHours as $shop) {
+            $shopCurrentHours[$shop['id']] = getShopCurrentHours($shop, $shopStatusNow);
+            $shopStatuses[$shop['id']] = getShopOpenStatus($shop, $shopStatusNow);
+        }
+        $uniqueHours = array_unique(array_filter($shopCurrentHours));
         $commonShopHours = count($uniqueHours) === 1 ? reset($uniqueHours) : null;
-        // Статус "до закрытия" одинаков для всех магазинов, только пока у них
-        // общий график (как сейчас) — считаем по первому, раз $commonShopHours
-        // уже подтвердил, что расписание одно и то же.
-        $commonShopStatus = ($commonShopHours && $shopLocationsForHours) ? getShopOpenStatus($shopLocationsForHours[0]) : ['isOpen' => null, 'text' => ''];
+        $commonShopStatus = ['isOpen' => null, 'text' => ''];
+        if ($commonShopHours && $shopStatuses && count(array_unique(array_column($shopStatuses, 'text'))) === 1) {
+            $commonShopStatus = reset($shopStatuses);
+        }
     ?>
 
     <!-- Плашка о бета-тестировании — временная, без возможности закрыть:
@@ -84,18 +91,21 @@ $favQty = $USER->IsAuthorized() ? getFavoritesCount($USER->GetID()) : 0;
             <?php endif; ?>
             <div class="top-bar__stores">
                 <?php foreach ($shopLocationsForHours as $shop): ?>
+                <?php $shopStatus = $shopStatuses[$shop['id']]; ?>
                 <div class="top-bar__store">
                     <a href="/shop/<?= htmlspecialchars($shop['id']) ?>/" class="top-bar__store-toggle">
                         <svg class="icon"><use href="#icon-pin"></use></svg>
                         <?= htmlspecialchars($shop['short']) ?>
+                        <?php if ($shopStatus['text']): ?>
+                        <span class="top-bar__store-toggle-status">· <?= htmlspecialchars($shopStatus['text']) ?></span>
+                        <?php endif; ?>
                         <svg class="icon top-bar__store-caret"><use href="#icon-chevron-down"></use></svg>
                     </a>
                     <div class="top-bar__store-panel">
                         <div class="top-bar__store-address"><?= htmlspecialchars($shop['address']) ?></div>
-                        <?php if (!empty($shop['hours'])): ?>
-                        <?php $shopStatus = getShopOpenStatus($shop); ?>
+                        <?php if ($shopCurrentHours[$shop['id']] !== ''): ?>
                         <div class="top-bar__store-hours">
-                            <svg class="icon"><use href="#icon-clock"></use></svg> <?= htmlspecialchars($shop['hours']) ?>
+                            <svg class="icon"><use href="#icon-clock"></use></svg> <?= htmlspecialchars($shopCurrentHours[$shop['id']]) ?>
                             <?php if ($shopStatus['text']): ?>
                             <span class="top-bar__hours-status<?= $shopStatus['isOpen'] ? ' top-bar__hours-status--open' : '' ?>">· <?= htmlspecialchars($shopStatus['text']) ?></span>
                             <?php endif; ?>

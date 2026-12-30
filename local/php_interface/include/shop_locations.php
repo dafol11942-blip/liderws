@@ -20,10 +20,15 @@ function getShopLocations(): array
             'about'   => 'Первый магазин автозапчастей ЛИДЕР, открыт 19 июля 2014 года. Отделы запчастей для ВАЗ (LADA) и для иномарок, моторные и трансмиссионные масла, аккумуляторы, автохимия. Рядом — автосервис ЛИДЕР: ТО, замена масла, ремонт тормозов, подвески и ГРМ.',
             'hours'   => 'Пн-Вс: 8:00–19:00',
             // Открытие/закрытие в структурированном виде — для отсчёта времени
-            // до закрытия в шапке (getShopOpenStatusText ниже). Магазин работает
+            // до закрытия в шапке (getShopOpenStatus ниже). Магазин работает
             // ежедневно, поэтому дня недели отдельно не храним.
             'open'    => '08:00',
             'close'   => '19:00',
+            'schedule_overrides' => [
+                '2026-12-31' => ['open' => '08:00', 'close' => '15:00'],
+                '2027-01-01' => null,
+                '2027-01-02' => ['open' => '08:00', 'close' => '17:00'],
+            ],
             'coords'  => [55.74767080512837, 52.00686362268443],
             'phones'  => [
                 ['label' => 'Отдел ВАЗ',             'display' => '+7 (85557) 3-20-50 доб.1', 'tel' => '+78555732050,1'],
@@ -41,6 +46,11 @@ function getShopLocations(): array
             'hours'   => 'Пн-Вс: 8:00–19:00',
             'open'    => '08:00',
             'close'   => '19:00',
+            'schedule_overrides' => [
+                '2026-12-31' => ['open' => '08:00', 'close' => '15:00'],
+                '2027-01-01' => null,
+                '2027-01-02' => null,
+            ],
             'coords'  => [55.77622330421297, 52.02240121966068],
             'phones'  => [
                 ['label' => 'Отдел ВАЗ',      'display' => '+7 (85557) 99-3-99',  'tel' => '+78555799399'],
@@ -50,35 +60,93 @@ function getShopLocations(): array
     ];
 }
 
-// Статус "открыто / закрыто" по времени сервера, с отсчётом до закрытия —
-// сайт хостится и работает по московскому времени, текущее время
-// пользователей на сайте тоже считается московским, поэтому никакого
-// перевода часового пояса не требуется, берём время сервера как есть.
-function getShopOpenStatus(array $shop): array
+// График на конкретную дату: null означает выходной день.
+function getShopScheduleForDate(array $shop, DateTimeInterface $date): ?array
 {
+    $dateKey = $date->format('Y-m-d');
+    $overrides = $shop['schedule_overrides'] ?? [];
+    if (array_key_exists($dateKey, $overrides)) {
+        return $overrides[$dateKey];
+    }
     if (empty($shop['open']) || empty($shop['close'])) {
+        return null;
+    }
+    return ['open' => $shop['open'], 'close' => $shop['close']];
+}
+
+function getShopCurrentHours(array $shop, ?DateTimeImmutable $now = null): string
+{
+    $now = $now ?? new DateTimeImmutable('now', new DateTimeZone('Europe/Moscow'));
+    $dateKey = $now->format('Y-m-d');
+    $overrides = $shop['schedule_overrides'] ?? [];
+    if (!array_key_exists($dateKey, $overrides)) {
+        return $shop['hours'] ?? '';
+    }
+    $schedule = $overrides[$dateKey];
+    return $schedule
+        ? 'Сегодня: ' . $schedule['open'] . '–' . $schedule['close']
+        : 'Сегодня: выходной';
+}
+
+// Статус и следующее открытие считаем по московскому времени с учётом
+// праздничных исключений конкретного магазина.
+function getShopOpenStatus(array $shop, ?DateTimeImmutable $now = null): array
+{
+    $timezone = new DateTimeZone('Europe/Moscow');
+    $now = $now
+        ? DateTimeImmutable::createFromInterface($now)->setTimezone($timezone)
+        : new DateTimeImmutable('now', $timezone);
+    $todaySchedule = getShopScheduleForDate($shop, $now);
+
+    if ($todaySchedule) {
+        $dateKey = $now->format('Y-m-d');
+        $open = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $dateKey . ' ' . $todaySchedule['open'], $timezone);
+        $close = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $dateKey . ' ' . $todaySchedule['close'], $timezone);
+        if ($open && $close && $now >= $open && $now < $close) {
+            $minutesLeft = (int)ceil(($close->getTimestamp() - $now->getTimestamp()) / 60);
+            $h = intdiv($minutesLeft, 60);
+            $m = $minutesLeft % 60;
+            $parts = [];
+            if ($h > 0) $parts[] = $h . ' ч';
+            if ($m > 0 || !$parts) $parts[] = $m . ' мин';
+            return ['isOpen' => true, 'text' => 'закроется через ' . implode(' ', $parts)];
+        }
+    }
+
+    $nextOpen = null;
+    for ($dayOffset = 0; $dayOffset <= 14; $dayOffset++) {
+        $date = $now->modify('+' . $dayOffset . ' days');
+        $schedule = getShopScheduleForDate($shop, $date);
+        if (!$schedule) {
+            continue;
+        }
+        $candidate = DateTimeImmutable::createFromFormat(
+            '!Y-m-d H:i',
+            $date->format('Y-m-d') . ' ' . $schedule['open'],
+            $timezone
+        );
+        if ($candidate && $candidate > $now) {
+            $nextOpen = $candidate;
+            break;
+        }
+    }
+    if (!$nextOpen) {
         return ['isOpen' => null, 'text' => ''];
     }
-    $now = new DateTime();
-    $open = DateTime::createFromFormat('H:i', $shop['open']);
-    $close = DateTime::createFromFormat('H:i', $shop['close']);
-    if (!$open || !$close) {
-        return ['isOpen' => null, 'text' => ''];
-    }
-    $open->setDate((int)$now->format('Y'), (int)$now->format('n'), (int)$now->format('j'));
-    $close->setDate((int)$now->format('Y'), (int)$now->format('n'), (int)$now->format('j'));
 
-    if ($now >= $open && $now < $close) {
-        $minutesLeft = (int)ceil(($close->getTimestamp() - $now->getTimestamp()) / 60);
-        $h = intdiv($minutesLeft, 60);
-        $m = $minutesLeft % 60;
-        $parts = [];
-        if ($h > 0) $parts[] = $h . ' ч';
-        if ($m > 0 || !$parts) $parts[] = $m . ' мин';
-        return ['isOpen' => true, 'text' => 'закроется через ' . implode(' ', $parts)];
+    if ($nextOpen->format('Y-m-d') === $now->format('Y-m-d')) {
+        $openingDay = 'в';
+    } elseif ($nextOpen->format('Y-m-d') === $now->modify('+1 day')->format('Y-m-d')) {
+        $openingDay = 'завтра в';
+    } else {
+        $months = [1 => 'января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+        $openingDay = $nextOpen->format('j') . ' ' . $months[(int)$nextOpen->format('n')] . ' в';
     }
 
-    return ['isOpen' => false, 'text' => 'закрыто, откроется в ' . $shop['open']];
+    return [
+        'isOpen' => false,
+        'text' => 'закрыто, откроется ' . $openingDay . ' ' . $nextOpen->format('H:i'),
+    ];
 }
 
 // Находит магазин по адресу точки самовывоза (например, из имени доставки
