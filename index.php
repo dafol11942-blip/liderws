@@ -54,16 +54,20 @@ if ($showHolidayHours):
         <p class="holiday-hours__hint">Нажмите на изображение, чтобы открыть его в полном размере.</p>
     </div>
     <div class="holiday-hours__grid">
+        <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/shop-neftyanikov-4.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы магазина на Нефтяников, 4 в полном размере">
+            <img src="<?= $holidayHoursImages ?>/shop-neftyanikov-4-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Магазин ЛИДЕР, пр. Нефтяников, 4: 31 декабря с 8:00 до 15:00, 1 января выходной, 2 января с 8:00 до 17:00, с 3 января обычный режим">
+            <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
+        </a>
+        <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/shop-urmanche-17a.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы магазина на Баки Урманче, 17а в полном размере">
+            <img src="<?= $holidayHoursImages ?>/shop-urmanche-17a-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Магазин ЛИДЕР, ул. Баки Урманче, 17а: 31 декабря с 8:00 до 15:00, 1 и 2 января выходные, с 3 января обычный режим">
+            <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
+        </a>
         <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/kolesa-darom-neftyanikov-4.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы магазина Колёса Даром на Нефтяников, 4 в полном размере">
             <img src="<?= $holidayHoursImages ?>/kolesa-darom-neftyanikov-4-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Колёса Даром, пр. Нефтяников, 4: 31 декабря с 8:00 до 15:00, 1–3 января выходные, с 4 января обычный режим">
             <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
         </a>
         <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/autoservice-neftyanikov-4v.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы автосервиса на Нефтяников, 4В в полном размере">
             <img src="<?= $holidayHoursImages ?>/autoservice-neftyanikov-4v-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Автосервис ЛИДЕР, пр. Нефтяников, 4В: 31 декабря с 8:00 до 15:00, 1–3 января выходные, с 4 января обычный режим">
-            <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
-        </a>
-        <a class="holiday-hours__item" href="<?= $holidayHoursImages ?>/shop-urmanche-17a.jpg" target="_blank" rel="noopener" aria-label="Открыть график работы магазина на Баки Урманче, 17а в полном размере">
-            <img src="<?= $holidayHoursImages ?>/shop-urmanche-17a-900.webp" width="900" height="900" loading="lazy" decoding="async" alt="Магазин ЛИДЕР, ул. Баки Урманче, 17а: 31 декабря с 8:00 до 15:00, 1 и 2 января выходные, с 3 января обычный режим">
             <span><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg> Увеличить</span>
         </a>
     </div>
